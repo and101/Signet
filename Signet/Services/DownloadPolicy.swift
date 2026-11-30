@@ -43,6 +43,87 @@ enum DownloadPolicy {
 
     static let session = URLSession(configuration: .default, delegate: Redirects(), delegateQueue: nil)
 
+    /// Thrown by `data(for:limit:)` when a response is bigger than the limit.
+    struct TooLarge: Error {}
+
+    /// Loads a response into memory in the chunks it arrives in, giving up as soon as it passes `limit` bytes, so a
+    /// misconfigured server can't fill memory. Redirects follow the same rules as any other request.
+    static func data(for request: URLRequest, limit: Int) async throws -> (Data, URLResponse) {
+        let loader = LimitedLoader(limit: limit)
+        let task = session.dataTask(with: request)
+        task.delegate = loader
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                loader.start(task, continuation: continuation)
+            }
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    /// Collects one task's body. URLSession calls a task's delegate one event at a time.
+    private final class LimitedLoader: NSObject, URLSessionDataDelegate {
+        private let limit: Int
+        private var data = Data()
+        private var response: URLResponse?
+        private var tooLarge = false
+        private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
+        /// The outcome when the task finished before `start`, e.g. cancelled before it began.
+        private var early: Result<(Data, URLResponse), Error>?
+        private let lock = NSLock()
+
+        init(limit: Int) { self.limit = limit }
+
+        func start(_ task: URLSessionDataTask, continuation: CheckedContinuation<(Data, URLResponse), Error>) {
+            let finished = lock.withLock { () -> Result<(Data, URLResponse), Error>? in
+                if early == nil { self.continuation = continuation }
+                return early
+            }
+            if let finished { return continuation.resume(with: finished) }
+            task.resume()
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            guard response.expectedContentLength <= limit else {
+                tooLarge = true
+                return completionHandler(.cancel)
+            }
+            if response.expectedContentLength > 0 { data.reserveCapacity(Int(response.expectedContentLength)) }
+            self.response = response
+            completionHandler(.allow)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+            guard !tooLarge else { return }
+            guard data.count + chunk.count <= limit else {
+                tooLarge = true
+                data = Data()
+                return dataTask.cancel()
+            }
+            data.append(chunk)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            let result: Result<(Data, URLResponse), Error>
+            if tooLarge {
+                result = .failure(TooLarge())
+            } else if let error {
+                result = .failure(error)
+            } else if let response {
+                result = .success((data, response))
+            } else {
+                result = .failure(URLError(.badServerResponse))
+            }
+            let waiting = lock.withLock { () -> CheckedContinuation<(Data, URLResponse), Error>? in
+                defer { self.continuation = nil }
+                if self.continuation == nil { early = result }
+                return self.continuation
+            }
+            waiting?.resume(with: result)
+        }
+    }
+
     private final class Redirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,

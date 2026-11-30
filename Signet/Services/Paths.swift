@@ -11,6 +11,9 @@ enum Paths {
     /// Unsigned IPAs exported from the sign screen, for signing somewhere else.
     static let exports = documents.appendingPathComponent("Exports", isDirectory: true)
     static let temp = FileManager.default.temporaryDirectory.appendingPathComponent("Signet", isDirectory: true)
+    /// The last copy of each source, so sources show at once. In Caches: iOS may clear it, and it's fetched again.
+    static let sourceCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Sources", isDirectory: true)
 
     static func prepare() {
         for url in [certificates, library, server, metadata, temp] {

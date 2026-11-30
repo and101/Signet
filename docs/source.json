@@ -18,12 +18,12 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "1.2.1",
-          "buildVersion": "4",
-          "date": "2026-11-25",
-          "localizedDescription": "Improved\n\n- Signatures and entitlements now match Apple's own format more closely.\n- Signing fails with a message if the signature can't be made, instead of producing an app that won't install.\n- Sources with one app no longer list it twice.\n\nFixed\n\n- Some custom entitlements files could crash Signet or produce an app that won't install.\n- Cancelling a download just as it finishes no longer adds the app.\n- A certificate's nickname can't be left blank.\n- Versions typed with a comma are saved with a dot.\n\nRequirements\n\niOS 17 or later. Direct install needs LocalDevVPN and a pairing file made on a computer.",
-          "size": 12241033,
-          "downloadURL": "https://github.com/and101/Signet/releases/download/v1.2.1/Signet.ipa",
+          "version": "1.2.2",
+          "buildVersion": "5",
+          "date": "2026-11-30",
+          "localizedDescription": "New\n\n- Sort a source's apps by name or date.\n- Sources that list every version as a separate app now show each app once, with all its versions under Version History.\n- App pages show more: what's new, release date, source, category, required iOS version and permissions.\n- Signet warns when a source seems to list an app wrongly, and after a download that turns out to be a different app. Copy Details gives you a report for the source's maintainers.\n\nImproved\n\n- Large sources open much faster and show straight away from the last copy, even offline.\n- All Apps shows each source's copy of an app, with the source's name.\n- Updates come from the source and variant an app was downloaded from, and include new builds of the same version, such as a tweak updated for the same app version.\n- Version numbers like \"1.4.1 (Reddit 2026.46.0)\" are shown as the source writes them.\n\nFixed\n\n- Apps that share a bundle ID with a different app are no longer offered each other's updates.\n- Release dates no longer show a day early in some time zones.\n\nRequirements\n\niOS 17 or later. Direct install needs LocalDevVPN and a pairing file made on a computer.",
+          "size": 12411712,
+          "downloadURL": "https://github.com/and101/Signet/releases/download/v1.2.2/Signet.ipa",
           "minOSVersion": "17.0"
         }
       ],

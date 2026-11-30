@@ -6,6 +6,8 @@ final class LibraryStore {
     private(set) var apps: [LibraryApp] = []
     var downloads: [Download] = []
     var lastError: String?
+    /// Set when a download from a source turns out to be a different app than the source lists.
+    var sourceMismatch: SourceMismatch?
 
     private let file = JSONFile<[LibraryApp]>("library.json")
     /// True when library.json existed but couldn't be read in full. Its folders may belong to entries this store
@@ -40,12 +42,14 @@ final class LibraryStore {
     func app(_ id: UUID?) -> LibraryApp? { apps.first { $0.id == id } }
 
     @discardableResult
-    func importIPA(at url: URL, sourceURL: String? = nil, securityScoped: Bool = false) async throws -> LibraryApp {
+    func importIPA(at url: URL, sourceURL: String? = nil, origin: SourceOrigin? = nil,
+                   securityScoped: Bool = false) async throws -> LibraryApp {
         let accessing = securityScoped && url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        let app = try await Task.detached(priority: .userInitiated) {
+        var app = try await Task.detached(priority: .userInitiated) {
             try AppImporter.importIPA(at: url, sourceURL: sourceURL)
         }.value
+        app.sourceOrigin = origin
         try addOrRemove(app)
         return app
     }
@@ -121,6 +125,7 @@ final class LibraryStore {
         @ObservationIgnored var observation: NSKeyValueObservation?
         /// Called once the IPA is imported into the library. Not called if the download or import fails.
         @ObservationIgnored var onImported: ((LibraryApp) -> Void)?
+        @ObservationIgnored var origin: SourceOrigin?
         /// Called if the download fails, is cancelled, or its IPA can't be imported.
         @ObservationIgnored var onFailed: (() -> Void)?
         var isImporting = false
@@ -131,8 +136,9 @@ final class LibraryStore {
         }
     }
 
-    func download(from url: URL, name: String? = nil, onImported: ((LibraryApp) -> Void)? = nil,
-                  onFailed: (() -> Void)? = nil) {
+    /// Pass `origin` for a download from a source, so its updates can be matched to the right app and build.
+    func download(from url: URL, name: String? = nil, origin: SourceOrigin? = nil,
+                  onImported: ((LibraryApp) -> Void)? = nil, onFailed: (() -> Void)? = nil) {
         // Sources may list http links; they're fetched over https unless Allow HTTP is on. The download keeps the
         // published link, which the Get buttons and update matching look it up by.
         let request = DownloadPolicy.resolved(url)
@@ -142,6 +148,7 @@ final class LibraryStore {
             return
         }
         let download = Download(url: url, name: name ?? url.lastPathComponent)
+        download.origin = origin
         download.onImported = onImported
         download.onFailed = onFailed
         downloads.append(download)
@@ -205,7 +212,8 @@ final class LibraryStore {
         download.isImporting = true
         download.status = "Importing…"
         do {
-            let app = try await importIPA(at: file, sourceURL: download.url.absoluteString)
+            let app = try await importIPA(at: file, sourceURL: download.url.absoluteString, origin: download.origin)
+            sourceMismatch = SourceMismatch(app: app, origin: download.origin, downloadURL: download.url) ?? sourceMismatch
             download.onImported?(app)
         } catch {
             download.onFailed?()

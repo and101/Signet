@@ -15,6 +15,8 @@ struct LibraryApp: Codable, Identifiable, Hashable {
     var size: Int64
     var dateAdded = Date()
     var sourceURL: String?
+    /// The source app this was downloaded from, when it came from a source.
+    var sourceOrigin: SourceOrigin?
 
     // Signed apps only
     var certificateID: UUID?
@@ -114,5 +116,63 @@ struct LibraryApp: Codable, Identifiable, Hashable {
             result.unicodeScalars.append(scalar)
         }
         return result.isEmpty ? "App" : result
+    }
+}
+
+/// Which source app and build a library app was downloaded from. Lets update checks recognise a new build of the same
+/// version (a tweak updated on the same base app), even after the source drops the old build.
+struct SourceOrigin: Codable, Hashable {
+    var sourceID: UUID
+    /// `SourceApp.id` within that source.
+    var appID: String
+    /// The name and bundle ID the source lists, to notice when the download turns out to be another app.
+    var name: String?
+    var bundleID: String?
+    var variant: String?
+    /// The build's `version`, which update checks compare. Kept here because signing can change the copy's own.
+    var version: String?
+    /// The build's version as shown, e.g. "1.4.0 (Reddit 2026.46.0)".
+    var label: String?
+    /// The build's marketing version, when its source gives one: tells releases of the same `version` apart.
+    var marketingVersion: String?
+    var date: String?
+
+    init(sourceID: UUID, app: SourceApp, build: SourceAppVersion?) {
+        self.sourceID = sourceID
+        appID = app.id
+        name = app.displayName
+        bundleID = app.bundleIdentifier.nonEmpty
+        variant = build?.variant
+        version = build?.version.nonEmpty
+        label = build?.label
+        marketingVersion = build?.marketingVersion.nonEmpty
+        date = build?.date
+    }
+}
+
+/// A download from a source that turned out to be a different app than the source lists.
+struct SourceMismatch: Identifiable {
+    let id = UUID()
+    let app: LibraryApp
+    let origin: SourceOrigin
+    let downloadURL: URL
+
+    /// A mismatch when the source named a bundle ID and the IPA has another.
+    init?(app: LibraryApp, origin: SourceOrigin?, downloadURL: URL) {
+        guard let origin, let listed = origin.bundleID, listed != app.bundleID else { return nil }
+        self.app = app
+        self.origin = origin
+        self.downloadURL = downloadURL
+    }
+
+    /// Details to paste into a report to the source's maintainers.
+    func report(sourceName: String?, sourceURL: URL?) -> String {
+        """
+        Wrong bundle ID in source
+        Source: \(sourceName ?? "Unknown") \(sourceURL?.absoluteString ?? "")
+        Listed as: \(origin.name ?? "") \(origin.bundleID ?? "") \(origin.label ?? "")
+        Download: \(downloadURL.absoluteString)
+        Actually: \(app.name) \(app.bundleID) \(app.version)
+        """
     }
 }

@@ -177,15 +177,30 @@ struct SourceAppsView: View {
     @Environment(SourceStore.self) private var store
     @Environment(LibraryStore.self) private var library
     @State private var search = ""
+    @AppStorage(SourceSort.settingKey) private var sort = SourceSort.name
+    /// Worked out only when the sources, search or sort change: big sources have thousands of apps, too many to
+    /// filter and sort on every redraw. Nil until the first pass.
+    @State private var listings: [SourceListing]?
 
-    private var apps: [SourceApp] {
-        var seen = Set<String>()
-        return store.allApps
-            .filter { sourceIDs?.contains($0.source.id) ?? true }
-            .map(\.app)
-            .filter { seen.insert($0.bundleIdentifier ?? $0.name).inserted }
-            .filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || ($0.developerName ?? "").localizedCaseInsensitiveContains(search) }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    private struct ListingsInput: Equatable {
+        let revision: Int
+        let search: String
+        let sort: SourceSort
+    }
+
+    private var apps: [SourceListing] { listings ?? [] }
+
+    /// All Apps can list the same app from several sources, so rows say which source each is from.
+    private var showsSources: Bool { sourceIDs.map { $0.count > 1 } ?? true }
+
+    private func makeListings() -> [SourceListing] {
+        store.sources
+            .filter { sourceIDs?.contains($0.id) ?? true }
+            .flatMap { source in (store.repositories[source.id]?.apps ?? []).map { SourceListing(source: source, app: $0) } }
+            .filter { search.isEmpty || $0.app.displayName.localizedCaseInsensitiveContains(search)
+                || ($0.app.developerName ?? "").localizedCaseInsensitiveContains(search)
+                || ($0.app.bundleIdentifier ?? "").localizedCaseInsensitiveContains(search) }
+            .sorted(by: sort)
     }
 
     /// The source's own page (news, featured apps) when showing a single source and not searching.
@@ -208,7 +223,8 @@ struct SourceAppsView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(spacing: 12) {
                                 ForEach(repository.news) { item in
-                                    NewsCard(item: item, app: repository.apps.first { $0.bundleIdentifier == item.appID },
+                                    NewsCard(item: item, app: repository.app(forNews: item),
+                                             source: store.sources.first { sourceIDs?.contains($0.id) == true },
                                              fallbackTint: Color(hex: repository.tintColor))
                                 }
                             }
@@ -221,45 +237,78 @@ struct SourceAppsView: View {
                 }
                 // With a single app, Featured would only repeat the list below.
                 let featured = repository.featured
-                if apps.count > 1, !featured.isEmpty {
+                if apps.count > 1, !featured.isEmpty, let source = store.sources.first(where: { sourceIDs?.contains($0.id) == true }) {
                     Section("Featured") {
-                        ForEach(featured) { app in appRow(app) }
+                        ForEach(featured) { app in appRow(SourceListing(source: source, app: app)) }
                     }
                 }
             }
             Section(repository == nil ? "" : "All Apps") {
-                ForEach(apps) { app in appRow(app) }
+                ForEach(apps) { listing in appRow(listing) }
             }
         }
         .tint(repository.flatMap { Color(hex: $0.tintColor) } ?? .accentColor)
         .overlay {
-            if apps.isEmpty { ContentUnavailableView.search(text: search) }
+            if listings?.isEmpty == true { ContentUnavailableView.search(text: search) }
         }
         .searchable(text: $search)
+        .task(id: ListingsInput(revision: store.revision, search: search, sort: sort)) {
+            // Wait for a pause in typing; a new keystroke cancels this pass.
+            if listings != nil, !search.isEmpty {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+            }
+            listings = makeListings()
+        }
         .navigationTitle(title)
+        .toolbar {
+            Menu {
+                Picker("Sort By", selection: $sort) {
+                    Text("Name").tag(SourceSort.name)
+                    Text("Date").tag(SourceSort.date)
+                }
+            } label: {
+                Label("Sort", systemImage: "arrow.up.arrow.down")
+            }
+        }
     }
 }
 
 extension SourceAppsView {
-    private func appRow(_ app: SourceApp) -> some View {
-        NavigationLink {
-            SourceAppDetailView(app: app)
+    private func appRow(_ listing: SourceListing) -> some View {
+        let app = listing.app
+        return NavigationLink {
+            SourceAppDetailView(app: app, source: listing.source)
         } label: {
             HStack(spacing: 12) {
                 RemoteIcon(url: app.iconURL, size: 48)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(app.name).lineLimit(1)
-                    Text(app.subtitle ?? app.developerName ?? app.bundleIdentifier ?? "")
+                    HStack(spacing: 4) {
+                        Text(app.displayName).lineLimit(1)
+                        if app.listingWarning != nil {
+                            Image(systemName: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                                .accessibilityLabel("May be listed wrongly")
+                        }
+                    }
+                    Text(app.summary ?? app.developerName.nonEmpty ?? app.bundleIdentifier ?? "")
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    if let version = app.latestVersion {
-                        Text(version).font(.footnote).foregroundStyle(.secondary)
+                    if let detail = rowDetail(listing) {
+                        Text(detail).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                GetButton(app: app)
+                GetButton(app: app, source: listing.source)
             }
         }
         .hidesNavigationIndicator()
+    }
+
+    /// The latest version, its date, and the source when listing several.
+    private func rowDetail(_ listing: SourceListing) -> String? {
+        let app = listing.app
+        let date = app.latestDateText
+        let parts = [app.latestLabel, date, showsSources ? listing.source.name : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -267,6 +316,7 @@ extension SourceAppsView {
 private struct NewsCard: View {
     let item: SourceNews
     let app: SourceApp?
+    let source: SavedSource?
     let fallbackTint: Color?
     @Environment(\.openURL) private var openURL
 
@@ -275,7 +325,7 @@ private struct NewsCard: View {
     var body: some View {
         Group {
             if let app {
-                NavigationLink { SourceAppDetailView(app: app) } label: { card }
+                NavigationLink { SourceAppDetailView(app: app, source: source) } label: { card }
             } else if let url = item.url, url.isWebLink {
                 Button { openURL(url) } label: { card }
             } else {
@@ -314,6 +364,8 @@ private struct NewsCard: View {
 
 struct GetButton: View {
     let app: SourceApp
+    /// Recorded with the download, so its updates come from this source app.
+    let source: SavedSource?
     @Environment(LibraryStore.self) private var library
 
     var body: some View {
@@ -323,7 +375,8 @@ struct GetButton: View {
         } else {
             Button("Get") {
                 if let url = app.latestDownloadURL {
-                    library.download(from: url, name: "\(app.name) \(app.latestVersion ?? "")")
+                    library.download(from: url, name: "\(app.displayName) \(app.latestLabel ?? "")",
+                                     origin: source.map { SourceOrigin(sourceID: $0.id, app: app, build: app.currentBuild) })
                 }
             }
             .buttonStyle(.bordered)
@@ -336,7 +389,19 @@ struct GetButton: View {
 
 struct SourceAppDetailView: View {
     let app: SourceApp
+    let source: SavedSource?
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Briefly true after Copy Details, to show it worked.
+    @State private var copied = false
+
+    private var versions: [SourceAppVersion] { app.versions ?? [] }
+
+    /// The latest version's notes, unless they only repeat the description.
+    private var whatsNew: String? {
+        guard let notes = app.currentBuild?.localizedDescription.nonEmpty,
+              notes != app.localizedDescription.nonEmpty else { return nil }
+        return notes
+    }
 
     var body: some View {
         List {
@@ -344,9 +409,39 @@ struct SourceAppDetailView: View {
                 HStack(spacing: 14) {
                     RemoteIcon(url: app.iconURL, size: 80)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(app.name).font(.title3.bold())
-                        if let developer = app.developerName { Text(developer).foregroundStyle(.secondary) }
-                        GetButton(app: app)
+                        Text(app.displayName).font(.title3.bold())
+                        if let summary = app.subtitle.nonEmpty ?? app.developerName.nonEmpty {
+                            Text(summary).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        GetButton(app: app, source: source)
+                    }
+                }
+            }
+            if let warning = app.listingWarning {
+                Section {
+                    Label {
+                        switch warning {
+                        case .mixedVersions:
+                            Text("Versions here jump between separate lines, so this may be several apps listed as one. Check what you download, and let the source's maintainers know.")
+                        case .unnamed:
+                            Text("The source lists this app without a name, so it may be a different app than it seems. Let the source's maintainers know.")
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    .font(.subheadline)
+                    Button {
+                        UIPasteboard.general.string = app.listingReport(sourceName: source?.name, sourceURL: source?.url)
+                        copied = true
+                    } label: {
+                        Label(copied ? "Copied" : "Copy Details", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .sensoryFeedback(.success, trigger: copied) { _, now in now }
+                    .task(id: copied) {
+                        guard copied else { return }
+                        try? await Task.sleep(for: .seconds(2))
+                        copied = false
                     }
                 }
             }
@@ -371,23 +466,81 @@ struct SourceAppDetailView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                 }
             }
-            if let description = app.localizedDescription {
+            if let whatsNew {
+                Section("What's New") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let caption = [app.latestLabel, app.latestDateText]
+                            .compactMap({ $0 }).joined(separator: " · ").nonEmpty {
+                            Text(caption).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Text(whatsNew)
+                    }
+                }
+            }
+            if let description = app.localizedDescription.nonEmpty {
                 Section("Description") { Text(description) }
             }
             Section("Information") {
-                if let id = app.bundleIdentifier { LabeledText("Bundle ID", id) }
-                if let version = app.latestVersion { LabeledText("Version", version) }
+                if let sourceName = source?.name.nonEmpty { LabeledText("Source", sourceName) }
+                if let developer = app.developerName.nonEmpty { LabeledText("Developer", developer) }
+                if let marketing = app.currentBuild?.marketingVersion.nonEmpty {
+                    LabeledText("Version", marketing)
+                } else if let version = app.latestVersion.nonEmpty {
+                    LabeledText("Version", app.latestBuild.map { "\(version) (\($0))" } ?? version)
+                }
+                if let date = app.latestDateText { LabeledText("Updated", date) }
                 if let size = app.latestSize { LabeledText("Size", size.formattedBytes) }
+                if let category = app.category?.value.nonEmpty { LabeledText("Category", category.capitalized) }
+                if let minimum = app.minimumOS { LabeledText("Requires", "iOS \(minimum)") }
+                if let id = app.bundleIdentifier { LabeledText("Bundle ID", id) }
             }
-            if let versions = app.versions, versions.count > 1 {
-                Section("Versions") {
-                    ForEach(Array(versions.enumerated()), id: \.offset) { _, version in
-                        VersionRow(app: app, version: version)
+            if let permissions = app.appPermissions, !permissions.isEmpty {
+                Section("Permissions") {
+                    ForEach(permissions.privacy, id: \.self) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.displayName)
+                            if let reason = item.usageDescription.nonEmpty {
+                                Text(reason).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if !permissions.entitlements.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Entitlements")
+                            Text(permissions.entitlements.joined(separator: "\n"))
+                                .font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            if versions.count > 1 {
+                Section {
+                    NavigationLink {
+                        VersionHistoryView(app: app, source: source)
+                    } label: {
+                        LabeledContent("Version History", value: "\(versions.count)")
                     }
                 }
             }
         }
-        .navigationTitle(app.name)
+        .navigationTitle(app.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .tint(Color(hex: app.tintColor) ?? .accentColor)
+    }
+}
+
+/// Every version a source lists for an app, newest first, each with its own download.
+private struct VersionHistoryView: View {
+    let app: SourceApp
+    let source: SavedSource?
+
+    var body: some View {
+        List {
+            ForEach(Array((app.versions ?? []).enumerated()), id: \.offset) { _, version in
+                VersionRow(app: app, version: version, source: source)
+            }
+        }
+        .navigationTitle("Version History")
         .navigationBarTitleDisplayMode(.inline)
         .tint(Color(hex: app.tintColor) ?? .accentColor)
     }
@@ -396,20 +549,39 @@ struct SourceAppDetailView: View {
 private struct VersionRow: View {
     let app: SourceApp
     let version: SourceAppVersion
+    let source: SavedSource?
     @Environment(LibraryStore.self) private var library
 
+    /// The version as shown. Without a marketing version, the build number is added: two builds can share a version.
+    private var title: String {
+        if let marketing = version.marketingVersion.nonEmpty { return marketing }
+        let number = version.version.nonEmpty ?? String(localized: "Unknown")
+        return version.buildVersion?.value.nonEmpty.map { "\(number) (\($0))" } ?? number
+    }
+
+    /// Date and size, e.g. "Nov 25, 2026 · 210 MB".
+    private var details: String? {
+        let date = SourceDate.text(version.date) ?? version.date.nonEmpty.map { String($0.prefix(10)) }
+        return [date, version.size?.formattedBytes].compactMap { $0 }.joined(separator: " · ").nonEmpty
+    }
+
     var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(version.version ?? "Unknown")
-                if let date = version.date { Text(date.prefix(10)).font(.footnote).foregroundStyle(.secondary) }
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let variant = version.variant { Text(variant).font(.subheadline).foregroundStyle(.secondary) }
+                if let details { Text(details).font(.footnote).foregroundStyle(.secondary) }
+                if let notes = version.localizedDescription.nonEmpty {
+                    Text(notes).font(.footnote).foregroundStyle(.secondary).padding(.top, 2)
+                }
             }
             Spacer()
             if let url = version.downloadURL, let download = library.download(for: url) {
                 DownloadRing(download: download)
             } else if let url = version.downloadURL {
                 Button {
-                    library.download(from: url, name: "\(app.name) \(version.version ?? "")")
+                    library.download(from: url, name: "\(app.displayName) \(version.label ?? "")",
+                                     origin: source.map { SourceOrigin(sourceID: $0.id, app: app, build: version) })
                 } label: {
                     Label("Download", systemImage: "arrow.down.circle").labelStyle(.iconOnly)
                 }

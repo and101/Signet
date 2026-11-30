@@ -378,6 +378,9 @@
     "Cancelled: %@" : {
 
     },
+    "Category" : {
+
+    },
     "Certificate" : {
 
     },
@@ -445,6 +448,9 @@
 
     },
     "Connecting to your iPhone…" : {
+
+    },
+    "Copied" : {
 
     },
     "Copy Details" : {
@@ -647,6 +653,9 @@
     "Data" : {
 
     },
+    "Date" : {
+
+    },
     "Default" : {
 
     },
@@ -718,6 +727,9 @@
 
     },
     "Do these three steps once." : {
+
+    },
+    "Doesn't Match Its Source" : {
 
     },
     "Don't Embed Provisioning Profile" : {
@@ -1081,6 +1093,9 @@
     "Matches exactly. Leave nothing blank." : {
 
     },
+    "May be listed wrongly" : {
+
+    },
     "Merge App Entitlements" : {
 
     },
@@ -1226,6 +1241,9 @@
     "Patching Info.plist…" : {
 
     },
+    "Permissions" : {
+
+    },
     "Preparing the app…" : {
 
     },
@@ -1308,6 +1326,9 @@
 
     },
     "Repository Removed" : {
+
+    },
+    "Requires" : {
 
     },
     "Reset Icon" : {
@@ -1457,6 +1478,15 @@
     "Some Apps Left Out" : {
 
     },
+    "Sort" : {
+
+    },
+    "Sort By" : {
+
+    },
+    "Source" : {
+
+    },
     "Sources" : {
 
     },
@@ -1598,6 +1628,19 @@
     "The signing certificate isn't included in this provisioning profile. Import a matching pair." : {
 
     },
+    "The source lists this app without a name, so it may be a different app than it seems. Let the source's maintainers know." : {
+
+    },
+    "The source lists this as %@, but it's %@ (%@). It's in your library; let the source's maintainers know." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The source lists this as %1$@, but it's %2$@ (%3$@). It's in your library; let the source's maintainers know."
+          }
+        }
+      }
+    },
     "The suffix stops a signed app sharing an App Store app's ID, which can get the certificate revoked." : {
 
     },
@@ -1686,6 +1729,9 @@
     "Unchanged" : {
 
     },
+    "Unknown" : {
+
+    },
     "Unpacking the app…" : {
 
     },
@@ -1699,6 +1745,9 @@
 
     },
     "Update to %@?" : {
+
+    },
+    "Updated" : {
 
     },
     "Updates" : {
@@ -1759,7 +1808,10 @@
         }
       }
     },
-    "Versions" : {
+    "Version History" : {
+
+    },
+    "Versions here jump between separate lines, so this may be several apps listed as one. Check what you download, and let the source's maintainers know." : {
 
     },
     "View on GitHub" : {
@@ -1772,6 +1824,9 @@
 
     },
     "Website" : {
+
+    },
+    "What's New" : {
 
     },
     "Wrong password, or the .p12 is invalid." : {

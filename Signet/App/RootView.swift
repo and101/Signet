@@ -47,6 +47,20 @@ struct RootView: View {
         } message: {
             Text(router.message ?? library.lastError ?? "")
         }
+        .alert("Doesn't Match Its Source", isPresented: Binding(
+            get: { library.sourceMismatch != nil },
+            set: { if !$0 { library.sourceMismatch = nil } }
+        ), presenting: library.sourceMismatch) { mismatch in
+            Button("Copy Details") {
+                let source = sources.sources.first { $0.id == mismatch.origin.sourceID }
+                UIPasteboard.general.string = mismatch.report(sourceName: source?.name, sourceURL: source?.url)
+                // The alert closes on tap, so a tap of feedback says it worked.
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+            Button("OK", role: .cancel) {}
+        } message: { mismatch in
+            Text("The source lists this as \(mismatch.origin.bundleID ?? ""), but it's \(mismatch.app.name) (\(mismatch.app.bundleID)). It's in your library; let the source's maintainers know.")
+        }
         .alert("Signet Update", isPresented: Binding(
             get: { installer.selfUpdateResult != nil },
             set: { if !$0 { installer.selfUpdateResult = nil } }

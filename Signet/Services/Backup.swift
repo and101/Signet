@@ -329,14 +329,23 @@ enum Backup {
             certificates.defaultID = id
         }
 
-        summary.sources = sources.restore(backup.manifest.sources.compactMap(\.value))
+        let backupSources = backup.manifest.sources.compactMap(\.value)
+        summary.sources = sources.restore(backupSources)
+        // A source already here under another ID keeps that ID; restored apps downloaded from it follow it there.
+        var sourceIDs: [UUID: UUID] = [:]
+        for saved in backupSources {
+            if let local = sources.sources.first(where: { DownloadPolicy.upgraded($0.url) == DownloadPolicy.upgraded(saved.url) }) {
+                sourceIDs[saved.id] = local.id
+            }
+        }
         summary.repos = github.restore(backup.manifest.repos.compactMap(\.value))
         if let data = backup.manifest.signingDefaults {
             SigningOptions.defaults = mergedDefaults(current: SigningOptions.defaults, backup: SigningOptions.decodeDefaults(from: data),
                                                      hasSignedApps: library.apps.contains { $0.kind == .signed })
         }
 
-        for app in backup.library where library.app(app.id) == nil {
+        for var app in backup.library where library.app(app.id) == nil {
+            if let id = app.sourceOrigin?.sourceID, let local = sourceIDs[id] { app.sourceOrigin?.sourceID = local }
             let source = backup.folder.appendingPathComponent("Library/\(app.id.uuidString)", isDirectory: true)
             guard fm.fileExists(atPath: source.path) else {
                 summary.skipped.append("\(app.name) (files missing from the backup)")

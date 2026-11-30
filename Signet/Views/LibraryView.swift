@@ -253,7 +253,7 @@ private struct UpdateRow: View {
             } else {
                 Button("Update") {
                     library.download(from: update.downloadURL, name: "\(update.name) \(update.remoteVersion)",
-                                     onImported: onImported)
+                                     origin: update.origin, onImported: onImported)
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
