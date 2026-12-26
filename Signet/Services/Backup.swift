@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 import ZIPFoundation
+import Zsign
 import ZsignC
 
 extension UTType {
@@ -354,6 +355,8 @@ enum Backup {
             do {
                 try app.validateAppFolder(in: source)
                 try? fm.removeItem(at: app.directory)
+                Zsign.cancelPrehash()
+                try? fm.removeItem(at: app.digestCacheURL) // digests left by an earlier app with this ID
                 try fm.createDirectory(at: Paths.library, withIntermediateDirectories: true)
                 try fm.moveItem(at: source, to: app.directory)
                 try library.addOrRemove(app)

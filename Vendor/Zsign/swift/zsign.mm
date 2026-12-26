@@ -178,6 +178,7 @@ int zsign(
 	NSString *bundleversion,
 	bool adhoc,
 	bool excludeprovion,
+	NSString *digestCache,
 	void(^completionHandler)(BOOL success)
 ) {
 	ZTimer atimer;
@@ -219,11 +220,15 @@ int zsign(
 		return -1;
 	}
 	
-	bool bEnableCache = true;
+	// PATCH(signet): signing is always forced and every result has a new path, so zsign's own cache was never read.
+	bool bEnableCache = false;
 	string strFolder = strPath;
-	
+
 	atimer.Reset();
 	ZBundle bundle;
+	if (digestCache.length > 0) { // PATCH(signet): reuse resource digests that still match
+		bundle.SetDigestCache([digestCache fileSystemRepresentation]);
+	}
 	bool bRet = bundle.SignFolder(&zsa, strFolder, strBundleId, strBundleVersion, strDisplayName, arrDylibFiles, arrDisDylibFiles, bForce, bWeakInject, bEnableCache, excludeprovion);
 	ZLog::PrintV(">>> Signing:\t%s %s\n", strPath.c_str(), (bAdhoc ? " (Ad-hoc)" : ""));
 	atimer.PrintResult(bRet, ">>> Signed %s!", bRet ? "OK" : "Failed");
@@ -416,4 +421,24 @@ int checkCert(
 
 
 
+}
+
+
+// PATCH(signet): background digest cache for a newly imported app; see ZBundle::PrehashFolder.
+uint64_t zsignPrehashTicket(void)
+{
+	return ZBundle::PrehashTicket();
+}
+
+bool zsignPrehash(NSString *app, NSString *digestCache, uint64_t ticket)
+{
+	if (app.length == 0 || digestCache.length == 0) {
+		return false;
+	}
+	return ZBundle::PrehashFolder([app fileSystemRepresentation], [digestCache fileSystemRepresentation], ticket);
+}
+
+void zsignCancelPrehash(void)
+{
+	ZBundle::CancelPrehash();
 }

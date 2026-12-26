@@ -1,7 +1,6 @@
 import Foundation
 import UIKit
 import Zsign
-import ZIPFoundation
 
 /// Runs the signing pipeline: copy → patch Info.plist → strip/inject → fix arm64e → merge entitlements → zsign → zip.
 /// zsign keeps global state, so signing is serialized through this actor.
@@ -93,10 +92,12 @@ actor Signer {
         do {
             try fm.createDirectory(at: result.payloadURL, withIntermediateDirectories: true)
             log(String(localized: "Copying \(source.appFolderName)…"))
-            try fm.copyItem(at: source.appURL, to: result.appURL)
+            try Self.cloneOrCopy(source.appURL, to: result.appURL)
             let appURL = result.appURL
+            // One listing serves every step below unless files are removed or tweaks added in between.
+            var listing = FolderListing(of: appURL)
             // Library entries from older versions or backups weren't checked at import.
-            try AppImporter.validateForSigning(appURL)
+            try AppImporter.validateForSigning(appURL, listing: listing)
 
             log(String(localized: "Patching Info.plist…"))
             try patchInfoPlist(at: appURL, options: options)
@@ -131,7 +132,11 @@ actor Signer {
             }
 
             try TweakInjector(appURL: appURL, options: options, log: log).run()
-            try fixLegacyARM64ESlices(in: appURL, log: log)
+            if options.removePlugins || options.removeWatchApp || !options.removePaths.isEmpty
+                || !options.injectFiles.isEmpty || !options.removeLoadCommands.isEmpty {
+                listing = FolderListing(of: appURL)
+            }
+            try fixLegacyARM64ESlices(in: listing, log: log)
             if options.interfaceStyle == .liquidGlass, let executable = AppImporter.mainExecutable(of: appURL) {
                 log(String(localized: "Enabling Liquid Glass…"))
                 try MachO.setSDKVersion(in: executable, to: Self.liquidGlassSDK)
@@ -140,7 +145,8 @@ actor Signer {
             // A document group the profile still grants (same team, new bundle ID) keeps working as it is.
             let grantedGroups = certificate.flatMap { try? ProvisioningProfile(url: $0.profileURL) }
                 .flatMap { $0.entitlements["com.apple.security.application-groups"] as? [String] } ?? []
-            try Self.rewriteExtensionKit(in: appURL, from: source.bundleID, to: effectiveID, keeping: Set(grantedGroups))
+            try Self.rewriteExtensionKit(in: appURL, from: source.bundleID, to: effectiveID,
+                                         keeping: Set(grantedGroups), listing: listing)
 
             var entitlementsPath = ""
             var mergedFile = false
@@ -160,10 +166,15 @@ actor Signer {
                 }
 
                 try Self.replaceNestedProfiles(in: appURL, with: certificate.profileURL,
-                                               remove: options.removeProvisioningFile)
+                                               remove: options.removeProvisioningFile, listing: listing)
+                // Rewriting a plist or profile that was a link leaves a file in its place.
+                if listing.items.contains(where: { $0.kind == .link }) { listing = FolderListing(of: appURL) }
                 // Tweaks and frameworks added since the first check are bundles and links too.
-            try AppImporter.validateForSigning(appURL)
-            log(String(localized: "Signing with \(certificate.nickname)…"))
+                try AppImporter.validateForSigning(appURL, listing: listing)
+                log(String(localized: "Signing with \(certificate.nickname)…"))
+                // A background hash of a newly imported app would only compete for the disk now.
+                Zsign.cancelPrehash()
+                try? fm.createDirectory(at: Paths.digestCache, withIntermediateDirectories: true)
                 let ok = Zsign.sign(
                     appPath: appURL.path,
                     provisionPath: certificate.profileURL.path,
@@ -174,7 +185,10 @@ actor Signer {
                     customIdentifier: effectiveID == source.bundleID ? "" : effectiveID,
                     customName: options.appName.trimmingCharacters(in: .whitespaces),
                     customVersion: options.version.trimmingCharacters(in: .whitespaces),
-                    removeProvision: options.removeProvisioningFile
+                    removeProvision: options.removeProvisioningFile,
+                    // Digests of the original's files: unchanged files in this copy are skipped, and new ones added.
+                    // Not with tweaks: their files keep their own dates, so another tweak's could pass for the same.
+                    digestCachePath: source.kind == .imported && options.injectFiles.isEmpty ? source.digestCacheURL.path : ""
                 )
                 guard ok else {
                     throw AppError("Signing failed. Check that Apple issued the certificate and that it isn't revoked.")
@@ -199,13 +213,8 @@ actor Signer {
             }
 
             log(String(localized: "Packaging IPA…"))
-            try fm.zipItem(
-                at: result.payloadURL,
-                to: result.ipaURL,
-                shouldKeepParent: true,
-                compressionMethod: options.compressIPA ? .deflate : .none
-            )
-            try fm.removeItem(at: result.payloadURL)
+            try IPAWriter.zip(result.payloadURL, to: result.ipaURL, compress: options.compressIPA)
+            Self.discard(result.payloadURL)
             if mergedFile { try? fm.removeItem(atPath: entitlementsPath) } // never the user's own file
             if certificate != nil { result.signingOptionsData = try Self.remember(options, for: result) }
             result.size = fm.fileSize(at: result.ipaURL)
@@ -215,6 +224,31 @@ actor Signer {
             try? fm.removeItem(at: result.directory)
             throw error
         }
+    }
+
+    /// Clones the app folder in one call where the file system allows it, which is many times faster than copying
+    /// file by file; anything else falls back to an ordinary copy. Either way the copy is independent of the original.
+    static func cloneOrCopy(_ source: URL, to destination: URL) throws {
+        let fm = FileManager.default
+        // Like copyItem, never replaces something that's already there.
+        guard (try? fm.attributesOfItem(atPath: destination.path)) == nil else {
+            throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path])
+        }
+        if clonefile(source.path, destination.path, UInt32(CLONE_NOFOLLOW)) == 0 { return }
+        try? fm.removeItem(at: destination) // anything a failed clone left behind
+        try fm.copyItem(at: source, to: destination)
+    }
+
+    /// Deletes a finished app folder in the background, since removing tens of thousands of files takes a while. It's
+    /// moved to the temporary folder first, which is emptied at launch if Signet quits before it's gone.
+    static func discard(_ folder: URL) {
+        let fm = FileManager.default
+        let trash = Paths.temp.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        guard (try? fm.moveItem(at: folder, to: trash)) != nil else {
+            try? fm.removeItem(at: folder)
+            return
+        }
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: trash) }
     }
 
     // MARK: - Unsigned changes
@@ -263,16 +297,18 @@ actor Signer {
     /// Only app-owned extension point names change. Apple's system extension points retain their names.
     /// A File Provider's document group (`group.<old ID>…`) is renamed the same way, unless it's in `keeping` (groups
     /// the signing profile grants); zsign leaves it alone, and another team's profile can never grant the original.
-    static func rewriteExtensionKit(in appURL: URL, from oldID: String, to newID: String, keeping: Set<String> = []) throws {
+    static func rewriteExtensionKit(in appURL: URL, from oldID: String, to newID: String, keeping: Set<String> = [],
+                                    listing: FolderListing? = nil) throws {
         guard oldID != newID, !oldID.isEmpty else { return }
         func renamed(_ id: String) -> String {
             id == oldID || id.hasPrefix(oldID + ".") ? newID + id.dropFirst(oldID.count) : id
         }
-        guard let walker = FileManager.default.enumerator(at: appURL, includingPropertiesForKeys: nil) else { return }
-        for case let url as URL in walker {
-            let parent = url.deletingLastPathComponent()
-            let bundleInfo = url.lastPathComponent == "Info.plist" && (parent == appURL || ["app", "appex"].contains(parent.pathExtension))
-            guard bundleInfo || ["appexpt", "appext"].contains(url.pathExtension) else { continue }
+        let listing = listing ?? FolderListing(of: appURL)
+        for item in listing.items {
+            let bundleInfo = item.name == "Info.plist"
+                && (item.path == "Info.plist" || item.parentName.hasSuffix(".app") || item.parentName.hasSuffix(".appex"))
+            guard bundleInfo || ["appexpt", "appext"].contains(item.pathExtension) else { continue }
+            let url = listing.url(item)
             // Read at most 4 MiB plus one byte, irrespective of a racing or dishonest file-size value.
             let reader = try FileHandle(forReadingFrom: url)
             let data: Data
@@ -502,16 +538,11 @@ actor Signer {
     // MARK: - Mach-O
 
     /// Applies the arm64e ABI fix to every dylib and framework binary in the bundle.
-    private func fixLegacyARM64ESlices(in appURL: URL, log: (String) -> Void) throws {
-        let fm = FileManager.default
-        guard let walker = fm.enumerator(at: appURL, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
+    private func fixLegacyARM64ESlices(in listing: FolderListing, log: (String) -> Void) throws {
         var fixed: [String] = []
-        for case let url as URL in walker {
-            // Files that aren't Mach-O (Info.plist, resources) are left alone by the fix.
-            let inFramework = url.deletingLastPathComponent().pathExtension == "framework"
-            guard url.pathExtension == "dylib" || inFramework,
-                  (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-            if try MachO.fixLegacyARM64ESlices(in: url) { fixed.append(url.lastPathComponent) }
+        // Files that aren't Mach-O (Info.plist, resources) are left alone by the fix.
+        for item in listing.items where item.kind == .file && (item.pathExtension == "dylib" || item.parentName.hasSuffix(".framework")) {
+            if try MachO.fixLegacyARM64ESlices(in: listing.url(item)) { fixed.append(String(item.name)) }
         }
         if !fixed.isEmpty {
             let names = fixed.joined(separator: ", ")
@@ -533,13 +564,14 @@ actor Signer {
 
     /// zsign only replaces the app's own profile, so extensions would keep the original developer's
     /// `embedded.mobileprovision` and iOS would refuse to install the app. Give each nested bundle ours.
-    static func replaceNestedProfiles(in appURL: URL, with profile: URL, remove: Bool) throws {
+    static func replaceNestedProfiles(in appURL: URL, with profile: URL, remove: Bool, listing: FolderListing? = nil) throws {
         let fm = FileManager.default
-        guard let walker = fm.enumerator(at: appURL, includingPropertiesForKeys: nil) else { return }
-        for case let item as URL in walker where item.lastPathComponent == "embedded.mobileprovision" {
-            guard item.deletingLastPathComponent().standardizedFileURL != appURL.standardizedFileURL else { continue }
-            try fm.removeItem(at: item)
-            if !remove { try fm.copyItem(at: profile, to: item) }
+        let listing = listing ?? FolderListing(of: appURL)
+        // The app's own (at the top level) is zsign's to replace.
+        for item in listing.items where item.name == "embedded.mobileprovision" && item.path != "embedded.mobileprovision" {
+            let url = listing.url(item)
+            try fm.removeItem(at: url)
+            if !remove { try fm.copyItem(at: profile, to: url) }
         }
     }
 }

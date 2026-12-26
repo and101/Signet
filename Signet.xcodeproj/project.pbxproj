@@ -13,6 +13,7 @@
 		11392443788421F3C6F9DBCB /* ActivityLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8166ACC195C185F6EF5F046B /* ActivityLog.swift */; };
 		163ED458A192391AC6B4E93D /* SignetApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99B8AE239425932B7D1B6CFD /* SignetApp.swift */; };
 		188C32E2FCCBF6013C49ED5F /* SignView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D1BD62AE8584730490E140 /* SignView.swift */; };
+		1BAB63BB9AB5B58AC84BF0DC /* IPAWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B48FCE49EE3141211F1C8154 /* IPAWriter.swift */; };
 		1C89FA8A0E70EC856C3D1775 /* InstallManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79D5CB622C29F818A4BCF2B8 /* InstallManager.swift */; };
 		1E5D3CDDA65031FC7CB5149A /* AppPatchingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43439FDD4FA6A48328482F63 /* AppPatchingTests.swift */; };
 		20E2F7141296FA5A93E7FD54 /* AppImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06E674667AB2C3E3ADE88164 /* AppImporter.swift */; };
@@ -54,6 +55,7 @@
 		9C63228D69D9CC16E7B373F3 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 55A66543AF8D10107E823C51 /* Localizable.xcstrings */; };
 		9D085603DC79007E13211297 /* SourceUpdatesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F334D71B414618C7758430 /* SourceUpdatesTests.swift */; };
 		9E44E414E2D031C52E842F1E /* CertificateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 297D2A0C11CAAB9753BBD2A5 /* CertificateStore.swift */; };
+		A0B0041FD82F766761BE0FBE /* IPAWriterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68724CB3A4261F663966BD6E /* IPAWriterTests.swift */; };
 		A2E4BE457F8806E90827A732 /* LibraryIndexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5045DDFAAE6576D6F14C4577 /* LibraryIndexTests.swift */; };
 		A51D0877D4F0BD233EA96A7D /* InstallProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = E14DE164067464A1DE9F951C /* InstallProgress.swift */; };
 		A52C56EF86AB73E6763FB773 /* CertificateSharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974B0FF6906877D55B49280F /* CertificateSharing.swift */; };
@@ -76,6 +78,7 @@
 		CE685895FDDAEA318A3E288F /* DefaultSourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DD6FC2629BC2BB91240F4DD /* DefaultSourceTests.swift */; };
 		CE95A33BE2C3EBD0C10700C5 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E2A731FD2F3B7AC211895D2 /* Backup.swift */; };
 		D4F6B6549AC254D3E2ED5BF0 /* LinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 344EFBEA21360EC15A80F0B5 /* LinkTests.swift */; };
+		D6CCF27229FD643A370400BC /* FolderListing.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D337C57D749D0E85DBAB14 /* FolderListing.swift */; };
 		D9AEF20F4AB85CCEDCF6D531 /* KeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C088398ADED1B1F16E510D6 /* KeepAlive.swift */; };
 		DA089E6C0CE210EC50A6EB24 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5EBE5C2DFD5C955F4F20572 /* Keychain.swift */; };
 		DD84976F742B581EE6668593 /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 4320AC95D17523245BE6E9EF /* NIOPosix */; };
@@ -137,6 +140,7 @@
 		5C06EDB4C94A4894262AD1F9 /* StorageCleanupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageCleanupTests.swift; sourceTree = "<group>"; };
 		5EDCFF8187B4753A2AF14891 /* CryptoSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoSetup.swift; sourceTree = "<group>"; };
 		618D0E57280DC2EF8068EEE7 /* IDevice.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = IDevice.xcframework; path = Vendor/IDevice/IDevice.xcframework; sourceTree = "<group>"; };
+		68724CB3A4261F663966BD6E /* IPAWriterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPAWriterTests.swift; sourceTree = "<group>"; };
 		6EE77F7D0C0980AB3B4D5DC6 /* DownloadPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadPolicy.swift; sourceTree = "<group>"; };
 		6F21FD329C6D063DB957CC6D /* Acknowledgements.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Acknowledgements.txt; sourceTree = "<group>"; };
 		741578A4593491440CA8B0D1 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
@@ -164,6 +168,7 @@
 		AD77FFD51835080BE0CBB5D1 /* InstalledApps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstalledApps.swift; sourceTree = "<group>"; };
 		B2D0AD137C26ECF7070F15D9 /* SigningOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SigningOptions.swift; sourceTree = "<group>"; };
 		B3828F398572870E570106D1 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Fixtures; path = SignetTests/Fixtures; sourceTree = SOURCE_ROOT; };
+		B48FCE49EE3141211F1C8154 /* IPAWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPAWriter.swift; sourceTree = "<group>"; };
 		B504DC4C346ADBF6E0AA7A09 /* ElleKit.zip */ = {isa = PBXFileReference; lastKnownFileType = archive.zip; path = ElleKit.zip; sourceTree = "<group>"; };
 		B52EE5B717EFA86B0A446963 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		B567FF00BB14FC880B2C81DB /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
@@ -182,6 +187,7 @@
 		DC8A76F85DE0CC08F85782C0 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DD6D66A4C5B73D80D6F0813C /* ReviewHardeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewHardeningTests.swift; sourceTree = "<group>"; };
 		E14DE164067464A1DE9F951C /* InstallProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallProgress.swift; sourceTree = "<group>"; };
+		E1D337C57D749D0E85DBAB14 /* FolderListing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderListing.swift; sourceTree = "<group>"; };
 		E66D359B5CF7CB9B757A78B7 /* GitHubRepo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubRepo.swift; sourceTree = "<group>"; };
 		F1D1BD62AE8584730490E140 /* SignView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignView.swift; sourceTree = "<group>"; };
 		F453D81D42E073C86DA48CC8 /* IconImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconImage.swift; sourceTree = "<group>"; };
@@ -290,6 +296,7 @@
 				26E2A630477415C73C593E7F /* InstalledAppsTests.swift */,
 				4A79448263806321D0FC596E /* InstallServerTests.swift */,
 				7F9EA75E3B4C73F1FF9EAE05 /* InstallWatchTests.swift */,
+				68724CB3A4261F663966BD6E /* IPAWriterTests.swift */,
 				A671260366594AE81BC9FF6C /* KeychainTests.swift */,
 				5045DDFAAE6576D6F14C4577 /* LibraryIndexTests.swift */,
 				344EFBEA21360EC15A80F0B5 /* LinkTests.swift */,
@@ -344,11 +351,13 @@
 				D092F621527D945843BE829A /* DirectInstaller.swift */,
 				6EE77F7D0C0980AB3B4D5DC6 /* DownloadPolicy.swift */,
 				8A7318A2E4ABB0409FA10A9B /* EntitlementsMerger.swift */,
+				E1D337C57D749D0E85DBAB14 /* FolderListing.swift */,
 				57351E6E15115A8C9411043E /* HTTPByteRange.swift */,
 				F453D81D42E073C86DA48CC8 /* IconImage.swift */,
 				AD77FFD51835080BE0CBB5D1 /* InstalledApps.swift */,
 				E14DE164067464A1DE9F951C /* InstallProgress.swift */,
 				89BBF3E483DBA61AC8B186C2 /* InstallServer.swift */,
+				B48FCE49EE3141211F1C8154 /* IPAWriter.swift */,
 				3C088398ADED1B1F16E510D6 /* KeepAlive.swift */,
 				C5EBE5C2DFD5C955F4F20572 /* Keychain.swift */,
 				2B8B5F747D0B8B6E798D4D55 /* MachO.swift */,
@@ -529,10 +538,12 @@
 				43D513206F07B5C37748ACD7 /* DirectInstaller.swift in Sources */,
 				AF392CAC12B5BAAB1FE05CE0 /* DownloadPolicy.swift in Sources */,
 				98B30093B7251DEC2A9AF347 /* EntitlementsMerger.swift in Sources */,
+				D6CCF27229FD643A370400BC /* FolderListing.swift in Sources */,
 				974C1DCF3D35FA11CB30C143 /* GitHubRepo.swift in Sources */,
 				8D74F0CB335A42FE971FAC17 /* GitHubRepoView.swift in Sources */,
 				843E84420E2BBE1263FCC42D /* GitHubStore.swift in Sources */,
 				B83C4F12699C623ECE7250A9 /* HTTPByteRange.swift in Sources */,
+				1BAB63BB9AB5B58AC84BF0DC /* IPAWriter.swift in Sources */,
 				5455B0B3A1998246EADEA0C4 /* IconImage.swift in Sources */,
 				1C89FA8A0E70EC856C3D1775 /* InstallManager.swift in Sources */,
 				CA9A549758F9DC665669FA39 /* InstallMethodView.swift in Sources */,
@@ -575,6 +586,7 @@
 				48ED82C15208FC428CA4598C /* DirectInstallTests.swift in Sources */,
 				88743095CECCDC313C13D595 /* GitHubReleasesTests.swift in Sources */,
 				B656218500E43C8D68172189 /* HardeningTests.swift in Sources */,
+				A0B0041FD82F766761BE0FBE /* IPAWriterTests.swift in Sources */,
 				E3DF5AFBD51051E649723E6E /* InstallServerTests.swift in Sources */,
 				49CF34597B2A2941EE015160 /* InstallWatchTests.swift in Sources */,
 				ED1096787E75BD812E743E99 /* InstalledAppsTests.swift in Sources */,

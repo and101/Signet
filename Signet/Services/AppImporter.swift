@@ -134,44 +134,42 @@ enum AppImporter {
     /// Symbolic links in an app that point outside it. Signing patches files in place, so following one could change
     /// a file elsewhere in Signet's storage. Returns their paths relative to the app.
     /// A link whose target can't be read counts as escaping, and so does a folder that can't be walked.
-    static func escapingSymlinks(in appURL: URL) -> [String] {
+    static func escapingSymlinks(in appURL: URL, listing: FolderListing? = nil) -> [String] {
         let fm = FileManager.default
+        let listing = listing ?? FolderListing(of: appURL)
         let root = appURL.resolvingSymlinksInPath().standardizedFileURL.path
-        var unreadable = false
-        guard let walker = fm.enumerator(at: appURL, includingPropertiesForKeys: [.isSymbolicLinkKey],
-                                         errorHandler: { _, _ in unreadable = true; return true }) else { return ["."] }
         var escaping: [String] = []
-        for case let url as URL in walker {
-            guard (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true else { continue }
+        for item in listing.items where item.kind == .link {
+            let url = listing.url(item)
             guard let target = try? fm.destinationOfSymbolicLink(atPath: url.path) else {
-                escaping.append(String(url.path.dropFirst(appURL.path.count + 1)))
+                escaping.append(item.path)
                 continue
             }
             let resolved = (target.hasPrefix("/") ? URL(fileURLWithPath: target)
                             : url.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(target))
                 .standardizedFileURL.path
             if resolved != root, !resolved.hasPrefix(root + "/") {
-                escaping.append(String(url.path.dropFirst(appURL.path.count + 1)))
+                escaping.append(item.path)
             }
         }
-        if unreadable { escaping.append(".") }
+        if !listing.isComplete { escaping.append(".") }
         return escaping
     }
 
     /// Checks an app before Signet patches or signs it: no link may lead outside it, and every bundle's executable
     /// (the app, its extensions and frameworks) must be a plain file name inside that bundle. zsign reads
     /// CFBundleExecutable itself, so this has to hold for every nested bundle, not only for Signet's own lookups.
-    static func validateForSigning(_ appURL: URL) throws {
-        if let link = escapingSymlinks(in: appURL).first {
+    static func validateForSigning(_ appURL: URL, listing: FolderListing? = nil) throws {
+        let listing = listing ?? FolderListing(of: appURL)
+        if let link = escapingSymlinks(in: appURL, listing: listing).first {
             throw AppError("The app has a link pointing outside it (\(link)), so it can't be signed safely.")
         }
         let fm = FileManager.default
         var bundles = [appURL]
-        if let walker = fm.enumerator(at: appURL, includingPropertiesForKeys: nil) {
-            // Every bundle type zsign signs, including .xctest.
-            for case let url as URL in walker where ["app", "appex", "framework", "xctest"].contains(url.pathExtension.lowercased()) {
-                bundles.append(url)
-            }
+        // Every bundle type zsign signs, including .xctest.
+        let types: Set<String> = ["app", "appex", "framework", "xctest"]
+        for item in listing.items where types.contains(item.pathExtension.lowercased()) {
+            bundles.append(listing.url(item))
         }
         for bundle in bundles {
             let plistURL = bundle.appendingPathComponent("Info.plist")

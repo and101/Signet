@@ -42,16 +42,17 @@ extension Date {
         var msdosDateTime = Int(dateTime.0)
         msdosDateTime <<= 16
         msdosDateTime |= Int(dateTime.1)
-        var unixTime = tm()
-        unixTime.tm_sec = Int32((msdosDateTime&31)*2)
-        unixTime.tm_min = Int32((msdosDateTime>>5)&63)
-        unixTime.tm_hour = Int32((Int(dateTime.1)>>11)&31)
-        unixTime.tm_mday = Int32((msdosDateTime>>16)&31)
-        unixTime.tm_mon = Int32((msdosDateTime>>21)&15)
-        unixTime.tm_mon -= 1 // UNIX time struct month entries are zero based.
-        unixTime.tm_year = Int32(1980+(msdosDateTime>>25))
-        unixTime.tm_year -= 1900 // UNIX time structs count in "years since 1900".
-        let time = timegm(&unixTime)
+        // PATCH(signet): worked out here instead of with timegm, which checks for a time zone change on every call and
+        // took most of the time when unpacking many small files. Out-of-range fields carry over, as they did there.
+        let seconds = (msdosDateTime&31)*2
+        let minutes = (msdosDateTime>>5)&63
+        let hours = (Int(dateTime.1)>>11)&31
+        let day = (msdosDateTime>>16)&31
+        let monthIndex = ((msdosDateTime>>21)&15) + 9 // counted from March of the year before
+        let year = 1980 + (msdosDateTime>>25) - 1 + monthIndex/12
+        let dayOfYear = (153*(monthIndex%12) + 2)/5 + day - 1
+        let days = year*365 + year/4 - year/100 + year/400 + dayOfYear - 719_468
+        let time = days*86_400 + hours*3_600 + minutes*60 + seconds
         self = Date(timeIntervalSince1970: TimeInterval(time))
     }
 

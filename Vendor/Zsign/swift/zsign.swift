@@ -58,6 +58,7 @@ public enum Zsign {
 	///   - customVersion: Custom version for the app bundle
 	///   - adhoc: If the app bundle should be signed using Adhoc (no signing identity)
 	///   - removeProvision: If `embedded.mobileprovision` should be excluded when signing
+	///   - digestCachePath: A file of resource digests to reuse and update, or empty for none
 	/// - Returns: True if its successful
 	static public func sign(
 		appPath: String = "",
@@ -70,6 +71,7 @@ public enum Zsign {
 		customVersion: String = "",
 		adhoc: Bool = false,
 		removeProvision: Bool = false,
+		digestCachePath: String = "",
 		completion: ((Bool) -> Void)? = nil
 	) -> Bool {
 		if zsign(
@@ -83,6 +85,7 @@ public enum Zsign {
 			customVersion,
 			adhoc,
 			removeProvision,
+			digestCachePath,
 			completion.map { callback in
 				{ success in
 					callback(success)
@@ -93,6 +96,24 @@ public enum Zsign {
 		}
 		return true
 	}
+	/// Hashes an unsigned app's resource files into `cachePath`, so signing it later can skip them.
+	/// Stops early, saving nothing, if `cancelPrehash()` was called since `ticket` was taken.
+	@discardableResult
+	static public func prehash(appPath: String, cachePath: String, ticket: UInt64 = prehashTicket()) -> Bool {
+		zsignPrehash(appPath, cachePath, ticket)
+	}
+
+	/// Take one when a `prehash` is scheduled, so it can be cancelled before it starts.
+	static public func prehashTicket() -> UInt64 {
+		zsignPrehashTicket()
+	}
+
+	/// Stops any `prehash` that's running or scheduled, e.g. so it doesn't compete with signing. None of them changes
+	/// its cache file once this returns.
+	static public func cancelPrehash() {
+		zsignCancelPrehash()
+	}
+
 	/// Check revokage
 	/// - Parameters:
 	///   - provisionPath: Relative path to a provisioning file (i.e. `samara.mobileprovision`)

@@ -640,10 +640,22 @@ bool ZArchO::Sign(ZSignAsset* pSignAsset,
 
 uint32_t ZArchO::ReallocCodeSignSpace(const string& strNewFile)
 {
-	ZFile::RemoveFile(strNewFile.c_str());
+	// PATCH(signet): with an empty strNewFile, only the load commands are updated and the new length returned; the
+	// caller grows the file itself (thin binaries are extended in place instead of rewritten).
+	if (!strNewFile.empty()) {
+		ZFile::RemoveFile(strNewFile.c_str());
+	}
 
 	uint32_t uNewLength = m_uCodeLength + ZUtil::ByteAlign(((m_uCodeLength / 4096) + 1) * (20 + 32), 4096) + 32768; //32K Should Be Enough
 	if (NULL == m_pLinkEditSegment || uNewLength <= m_uLength) {
+		return 0;
+	}
+	// PATCH(signet): checked before any load command changes, so a binary that can't take one is left as it was. All
+	// of the new command has to fit; upstream asked for 4 bytes and could write over the start of the code.
+	if (NULL == m_pCodeSignSegment &&
+		(m_uLoadCommandsFreeSpace < sizeof(codesignature_command) ||
+		 (uint64_t)m_uHeaderSize + BO(m_pHeader->sizeofcmds) + sizeof(codesignature_command) > m_uLength)) {
+		ZLog::Error(">>> Can't find free space of LoadCommands for CodeSignature!\n");
 		return 0;
 	}
 
@@ -671,11 +683,6 @@ uint32_t ZArchO::ReallocCodeSignSpace(const string& strNewFile)
 
 	codesignature_command* pcslc = (codesignature_command*)m_pCodeSignSegment;
 	if (NULL == pcslc) {
-		if (m_uLoadCommandsFreeSpace < 4) {
-			ZLog::Error(">>> Can't find free space of LoadCommands for CodeSignature!\n");
-			return 0;
-		}
-
 		pcslc = (codesignature_command*)(m_pBase + m_uHeaderSize + BO(m_pHeader->sizeofcmds));
 		pcslc->cmd = BO(LC_CODE_SIGNATURE);
 		pcslc->cmdsize = BO((uint32_t)sizeof(codesignature_command));
@@ -684,6 +691,10 @@ uint32_t ZArchO::ReallocCodeSignSpace(const string& strNewFile)
 		m_pHeader->sizeofcmds = BO(BO(m_pHeader->sizeofcmds) + sizeof(codesignature_command));
 	}
 	pcslc->datasize = BO(uNewLength - m_uCodeLength);
+
+	if (strNewFile.empty()) {
+		return uNewLength;
+	}
 
 	if (!ZFile::AppendFile(strNewFile.c_str(), (const char*)m_pBase, m_uLength)) {
 		return 0;

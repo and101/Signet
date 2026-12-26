@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.h"
+#include <functional>
 
 #if defined(__APPLE__)
 #include "TargetConditionals.h"
@@ -25,6 +26,8 @@ public:
 	static uint16_t		Swap(uint16_t value);
 	static uint32_t		Swap(uint32_t value);
 	static uint64_t		Swap(uint64_t value);
+	// PATCH(signet): calls fn(0) to fn(uCount - 1), on several threads on Apple platforms, and waits for them.
+	static void			ParallelFor(size_t uCount, const std::function<void(size_t)>& fn);
 };
 
 #define LE(x) ZUtil::Swap(x)

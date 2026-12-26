@@ -14,6 +14,10 @@ enum Paths {
     /// The last copy of each source, so sources show at once. In Caches: iOS may clear it, and it's fetched again.
     static let sourceCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Sources", isDirectory: true)
+    /// Digests of imported apps' files, so signing can skip files it has already hashed. In Caches: iOS may clear it,
+    /// and signing then hashes everything again. Kept out of the library folders, so backups never carry it.
+    static let digestCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Digests", isDirectory: true)
 
     static func prepare() {
         for url in [certificates, library, server, metadata, temp] {
@@ -70,14 +74,16 @@ extension URL {
 }
 
 extension FileManager {
+    /// Space the files in a folder take up. Asks the system directly: an app can have tens of thousands of files.
     func directorySize(at url: URL) -> Int64 {
-        guard let enumerator = enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileSizeKey]) else {
-            return 0
-        }
+        var argument: [UnsafeMutablePointer<CChar>?] = [strdup(url.path), nil]
+        defer { free(argument[0]) }
+        guard let walker = fts_open(&argument, FTS_PHYSICAL | FTS_NOCHDIR, nil) else { return 0 }
+        defer { fts_close(walker) }
         var total: Int64 = 0
-        for case let file as URL in enumerator {
-            let values = try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .fileSizeKey])
-            total += Int64(values?.totalFileAllocatedSize ?? values?.fileSize ?? 0)
+        while let item = fts_read(walker) {
+            guard Int32(item.pointee.fts_info) == FTS_F, let status = item.pointee.fts_statp else { continue }
+            total += Int64(status.pointee.st_blocks) * 512
         }
         return total
     }

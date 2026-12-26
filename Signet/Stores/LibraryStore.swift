@@ -1,4 +1,5 @@
 import Foundation
+import Zsign
 import Observation
 
 @MainActor @Observable
@@ -51,7 +52,19 @@ final class LibraryStore {
         }.value
         app.sourceOrigin = origin
         try addOrRemove(app)
+        Self.prehash(app)
         return app
+    }
+
+    /// Hashes a new app's files in the background so its first signing can skip them. Signing stops it early.
+    static func prehash(_ app: LibraryApp) {
+        let appPath = app.appURL.path, cachePath = app.digestCacheURL.path
+        // Taken now, so signing or deleting before the task starts stops it too.
+        let ticket = Zsign.prehashTicket()
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: Paths.digestCache, withIntermediateDirectories: true)
+            Zsign.prehash(appPath: appPath, cachePath: cachePath, ticket: ticket)
+        }
     }
 
     /// Adds an app, or, if the library list can't be saved, takes it back out and deletes its folder, so it doesn't
@@ -73,7 +86,9 @@ final class LibraryStore {
 
     func delete(_ id: UUID) {
         guard let app = app(id) else { return }
+        Zsign.cancelPrehash() // it could save the digests again after they're deleted
         try? FileManager.default.removeItem(at: app.directory)
+        try? FileManager.default.removeItem(at: app.digestCacheURL)
         apps.removeAll { $0.id == id }
         save()
     }
@@ -100,11 +115,17 @@ final class LibraryStore {
         // launches too, for as long as a preserved copy of the damaged index is around to recover them from.
         guard !indexIncomplete, !hasPreservedIndex else { return broken.count }
         let tracked = Set(apps.map { $0.directory.standardizedFileURL })
+        let trackedIDs = Set(apps.map(\.id.uuidString))
         await Task.detached(priority: .utility) {
             let fm = FileManager.default
             let folders = (try? fm.contentsOfDirectory(at: Paths.library, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
             for folder in folders where !tracked.contains(folder.standardizedFileURL) && folder.isOlder(than: gracePeriod) {
                 try? fm.removeItem(at: folder)
+            }
+            // Digests of apps that are gone (a background hash can finish after its app was deleted).
+            let digests = (try? fm.contentsOfDirectory(at: Paths.digestCache, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for file in digests where !trackedIDs.contains(file.deletingPathExtension().lastPathComponent) && file.isOlder(than: gracePeriod) {
+                try? fm.removeItem(at: file)
             }
         }.value
         return broken.count

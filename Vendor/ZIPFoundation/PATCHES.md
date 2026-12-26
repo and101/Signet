@@ -35,4 +35,9 @@ fix for one site but no release.
    a streamed entry whose central record needed ZIP64 only for its offset (past 4 GiB) had its 32-bit descriptor
    misread and its sizes became garbage.
 
-Writing paths are unchanged: Signet only writes archives from its own files.
+10. `Date+ZIP.swift` — `Date(dateTime:)` works the time out itself instead of calling `timegm`, which checks for a time
+    zone change on every call and took most of the time when unpacking apps with many small files.
+11. `Entry.swift` — public `headerDataCount`, so Signet can bound the memory taken by entries it keeps.
+
+Writing paths are unchanged: Signet only writes archives from its own files. Adding an entry rewrites the archive's
+whole file list, so signed IPAs are written by Signet's own `IPAWriter` instead of `zipItem`.

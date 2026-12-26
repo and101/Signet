@@ -1,4 +1,7 @@
 #include "util.h"
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>
+#endif
 
 #ifdef _WIN32
 #define PRId64						"lld"
@@ -185,5 +188,18 @@ int ZUtil::builtin_clzll(uint64_t x)
 	}
 
 	return count;
+#endif
+}
+
+void ZUtil::ParallelFor(size_t uCount, const std::function<void(size_t)>& fn)
+{
+#ifdef __APPLE__
+	dispatch_apply_f(uCount, DISPATCH_APPLY_AUTO, (void*)&fn, [](void* ctx, size_t i) {
+		(*(const std::function<void(size_t)>*)ctx)(i);
+	});
+#else
+	for (size_t i = 0; i < uCount; i++) {
+		fn(i);
+	}
 #endif
 }

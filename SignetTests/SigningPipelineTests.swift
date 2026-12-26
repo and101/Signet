@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 import ZIPFoundation
 @testable import Signet
@@ -599,5 +600,370 @@ final class SigningPipelineTests: XCTestCase {
         let chained = try await check("test.p12"), unchained = try await check("test-nochain.p12")
         XCTAssertEqual(chained, "No AIA (OCSP) extension found in certificate")
         XCTAssertEqual(unchained?.hasPrefix("Unable to determine issuer"), true, unchained ?? "nil")
+    }
+
+    // MARK: - Speed: digest cache, folder clone, in-place growth
+
+    /// Every bundle's CodeResources lists the SHA-1 and SHA-256 of the files actually in it.
+    private func assertSealsMatchFiles(in app: URL, file: StaticString = #filePath, line: UInt = #line) throws {
+        let fm = FileManager.default
+        var seals: [URL] = []
+        let walker = try XCTUnwrap(fm.enumerator(at: app, includingPropertiesForKeys: nil))
+        for case let url as URL in walker
+        where url.lastPathComponent == "CodeResources" && url.deletingLastPathComponent().lastPathComponent == "_CodeSignature" {
+            seals.append(url)
+        }
+        XCTAssertGreaterThanOrEqual(seals.count, 2, "the app and its framework are sealed", file: file, line: line)
+        var checked = 0
+        for seal in seals {
+            let bundle = seal.deletingLastPathComponent().deletingLastPathComponent()
+            let plist = try XCTUnwrap(NSDictionary(contentsOf: seal) as? [String: Any], file: file, line: line)
+            // A bundle with only its executable and Info.plist has none: both are sealed another way.
+            let files2 = try XCTUnwrap(plist["files2"] as? [String: [String: Any]], file: file, line: line)
+            checked += files2.count
+            for (path, entry) in files2 {
+                let data = try Data(contentsOf: bundle.appendingPathComponent(path))
+                XCTAssertEqual(entry["hash"] as? Data, Data(Insecure.SHA1.hash(data: data)), "\(bundle.lastPathComponent)/\(path)", file: file, line: line)
+                XCTAssertEqual(entry["hash2"] as? Data, Data(SHA256.hash(data: data)), "\(bundle.lastPathComponent)/\(path)", file: file, line: line)
+            }
+        }
+        XCTAssertGreaterThan(checked, 3, file: file, line: line)
+    }
+
+    private func digestCacheEntries(_ url: URL) throws -> [String: [String]] {
+        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: true)
+        XCTAssertEqual(lines.first, "zsign-digests 2")
+        var entries: [String: [String]] = [:]
+        for line in lines.dropFirst() {
+            let fields = line.split(separator: "\t", maxSplits: 5, omittingEmptySubsequences: false).map(String.init)
+            XCTAssertEqual(fields.count, 6)
+            entries[fields[5]] = Array(fields[0..<5])
+        }
+        return entries
+    }
+
+    private func signAndUnpack(_ source: LibraryApp, with cert: CertificateRecord, options: SigningOptions = SigningOptions()) async throws -> (app: URL, cleanup: () -> Void) {
+        let fm = FileManager.default
+        let signed = try await Signer.shared.sign(source, with: cert, options: options) { _ in }
+        let out = try Paths.newTempDirectory()
+        try fm.unzipItem(at: signed.ipaURL, to: out)
+        return (out.appendingPathComponent("Payload/Fixture.app"), {
+            try? fm.removeItem(at: signed.directory)
+            try? fm.removeItem(at: out)
+        })
+    }
+
+    func testSigningKeepsDigestsAndReusesThemWhenFilesChange() async throws {
+        let fm = FileManager.default
+        let source = try AppImporter.importIPA(at: fixture("Fixture.ipa"))
+        let cert = try CertificateImporter.importCertificate(
+            p12: fixture("test.p12"), profile: fixture("test-prefixed.mobileprovision"), password: "fixture", nickname: "")
+        defer {
+            try? fm.removeItem(at: source.directory)
+            try? fm.removeItem(at: source.digestCacheURL)
+            try? fm.removeItem(at: cert.directory)
+            Keychain.delete(cert.id.uuidString)
+        }
+        try? fm.removeItem(at: source.digestCacheURL)
+
+        let first = try await signAndUnpack(source, with: cert)
+        defer { first.cleanup() }
+        try assertSealsMatchFiles(in: first.app)
+        let entries = try digestCacheEntries(source.digestCacheURL)
+        XCTAssertNotNil(entries["AppIcon60x60@2x.png"], "resources are kept")
+        XCTAssertNotNil(entries["Frameworks/Helper.framework/Info.plist"], "nested bundles' files too")
+        for binary in ["Fixture", "Frameworks/Helper.framework/Helper"] {
+            XCTAssertNil(entries[binary], "signing changes binaries, so their digests aren't kept")
+        }
+        XCTAssertFalse(entries.keys.contains { $0.hasSuffix("CodeResources") || $0.hasSuffix("embedded.mobileprovision") })
+
+        // Signed again with the cache, changing files: the seals still match what's in the app.
+        var options = SigningOptions()
+        options.appName = "Renamed"
+        options.bundleID = "com.example.renamed"
+        options.enableFileSharing = true
+        options.removeURLSchemes = true
+        options.customIcon = UIImage(contentsOfFile: source.iconURL.path)?.pngData()
+        let second = try await signAndUnpack(source, with: cert, options: options)
+        defer { second.cleanup() }
+        try assertSealsMatchFiles(in: second.app)
+    }
+
+    func testDigestsThatNoLongerMatchAFileAreIgnored() async throws {
+        let fm = FileManager.default
+        let source = try AppImporter.importIPA(at: fixture("Fixture.ipa"))
+        let cert = try CertificateImporter.importCertificate(
+            p12: fixture("test.p12"), profile: fixture("test.mobileprovision"), password: "fixture", nickname: "")
+        defer {
+            try? fm.removeItem(at: source.directory)
+            try? fm.removeItem(at: source.digestCacheURL)
+            try? fm.removeItem(at: cert.directory)
+            Keychain.delete(cert.id.uuidString)
+        }
+        // A wrong digest for the icon, recorded with another modification time, and a damaged line.
+        let icon = source.appURL.appendingPathComponent("AppIcon60x60@2x.png")
+        let attributes = try fm.attributesOfItem(atPath: icon.path)
+        let size = try XCTUnwrap(attributes[.size] as? NSNumber).int64Value
+        let modified = Int64(try XCTUnwrap(attributes[.modificationDate] as? Date).timeIntervalSince1970)
+        let wrong1 = Data(repeating: 1, count: 20).base64EncodedString(), wrong256 = Data(repeating: 2, count: 32).base64EncodedString()
+        try fm.createDirectory(at: Paths.digestCache, withIntermediateDirectories: true)
+        try "zsign-digests 2\n\(size)\t\(modified + 7)\t0\t\(wrong1)\t\(wrong256)\tAppIcon60x60@2x.png\nnot\ta\tline\n"
+            .write(to: source.digestCacheURL, atomically: true, encoding: .utf8)
+
+        let signed = try await signAndUnpack(source, with: cert)
+        defer { signed.cleanup() }
+        try assertSealsMatchFiles(in: signed.app)
+        XCTAssertNotEqual(try digestCacheEntries(source.digestCacheURL)["AppIcon60x60@2x.png"]?[3], wrong1, "replaced by the real digest")
+    }
+
+    func testDigestsThatStillMatchAFileAreReused() async throws {
+        let fm = FileManager.default
+        let source = try AppImporter.importIPA(at: fixture("Fixture.ipa"))
+        let cert = try CertificateImporter.importCertificate(
+            p12: fixture("test.p12"), profile: fixture("test.mobileprovision"), password: "fixture", nickname: "")
+        defer {
+            try? fm.removeItem(at: source.directory)
+            try? fm.removeItem(at: source.digestCacheURL)
+            try? fm.removeItem(at: cert.directory)
+            Keychain.delete(cert.id.uuidString)
+        }
+        // A deliberately wrong digest recorded with the icon's exact size and modification time: signing trusts it,
+        // which shows the cache is used (the copy being signed keeps the original's dates).
+        var info = stat()
+        XCTAssertEqual(lstat(source.appURL.appendingPathComponent("AppIcon60x60@2x.png").path, &info), 0)
+        let planted1 = Data(repeating: 1, count: 20), planted256 = Data(repeating: 2, count: 32)
+        try fm.createDirectory(at: Paths.digestCache, withIntermediateDirectories: true)
+        try "zsign-digests 2\n\(info.st_size)\t\(info.st_mtimespec.tv_sec)\t\(info.st_mtimespec.tv_nsec)\t\(planted1.base64EncodedString())\t\(planted256.base64EncodedString())\tAppIcon60x60@2x.png\n"
+            .write(to: source.digestCacheURL, atomically: true, encoding: .utf8)
+
+        let signed = try await signAndUnpack(source, with: cert)
+        defer { signed.cleanup() }
+        let plist = try XCTUnwrap(NSDictionary(contentsOf: signed.app.appendingPathComponent("_CodeSignature/CodeResources")) as? [String: Any])
+        let entry = try XCTUnwrap((plist["files2"] as? [String: [String: Any]])?["AppIcon60x60@2x.png"])
+        XCTAssertEqual(entry["hash"] as? Data, planted1)
+        XCTAssertEqual(entry["hash2"] as? Data, planted256)
+    }
+
+    func testPrehashKeepsResourceDigestsForTheFirstSigning() async throws {
+        let fm = FileManager.default
+        let source = try AppImporter.importIPA(at: fixture("Fixture.ipa"))
+        let cert = try CertificateImporter.importCertificate(
+            p12: fixture("test.p12"), profile: fixture("test.mobileprovision"), password: "fixture", nickname: "")
+        defer {
+            try? fm.removeItem(at: source.directory)
+            try? fm.removeItem(at: source.digestCacheURL)
+            try? fm.removeItem(at: cert.directory)
+            Keychain.delete(cert.id.uuidString)
+        }
+        try fm.createDirectory(at: Paths.digestCache, withIntermediateDirectories: true)
+        try? fm.removeItem(at: source.digestCacheURL)
+        XCTAssertTrue(Zsign.prehash(appPath: source.appURL.path, cachePath: source.digestCacheURL.path))
+        let entries = try digestCacheEntries(source.digestCacheURL)
+        XCTAssertNotNil(entries["AppIcon60x60@2x.png"])
+        XCTAssertNotNil(entries["Info.plist"])
+        XCTAssertNil(entries["Fixture"], "binaries are left for signing")
+        XCTAssertNil(entries["Frameworks/Helper.framework/Helper"])
+        XCTAssertNil(entries["_CodeSignature/CodeResources"])
+
+        let signed = try await signAndUnpack(source, with: cert)
+        defer { signed.cleanup() }
+        try assertSealsMatchFiles(in: signed.app)
+    }
+
+    /// The fixture app and a certificate for it, removed again when the test ends.
+    private func importFixture(_ ipa: URL? = nil) throws -> (LibraryApp, CertificateRecord) {
+        let source = try AppImporter.importIPA(at: ipa ?? fixture("Fixture.ipa"))
+        let cert = try CertificateImporter.importCertificate(
+            p12: fixture("test.p12"), profile: fixture("test.mobileprovision"), password: "fixture", nickname: "")
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: source.directory)
+            try? FileManager.default.removeItem(at: source.digestCacheURL)
+            try? FileManager.default.removeItem(at: cert.directory)
+            Keychain.delete(cert.id.uuidString)
+        }
+        return (source, cert)
+    }
+
+    func testDigestsOfOneTweakAreNeverUsedForAnother() async throws {
+        let fm = FileManager.default
+        let (source, cert) = try importFixture()
+        // Two versions of a tweak whose resource has the same path, size and date, as files from an archive often do.
+        for text in ["first!", "second"] {
+            let folder = try Paths.newTempDirectory()
+            defer { try? fm.removeItem(at: folder) }
+            let tweak = folder.appendingPathComponent("Tweak.framework", isDirectory: true)
+            try fm.createDirectory(at: tweak, withIntermediateDirectories: true)
+            try fm.copyItem(at: fixture("FixtureTweak.dylib"), to: tweak.appendingPathComponent("Tweak"))
+            let info: NSDictionary = ["CFBundleIdentifier": "com.example.tweak", "CFBundleExecutable": "Tweak"]
+            XCTAssertTrue(info.write(to: tweak.appendingPathComponent("Info.plist"), atomically: true))
+            let resource = tweak.appendingPathComponent("resource.txt")
+            try Data(text.utf8).write(to: resource)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_600_000_000)], ofItemAtPath: resource.path)
+            var options = SigningOptions()
+            options.injectFiles = [tweak]
+            let signed = try await signAndUnpack(source, with: cert, options: options)
+            defer { signed.cleanup() }
+            try assertSealsMatchFiles(in: signed.app)
+        }
+    }
+
+    func testPrehashKeepsTheNewDigestOfAChangedFile() throws {
+        let fm = FileManager.default
+        let (source, _) = try importFixture()
+        try fm.createDirectory(at: Paths.digestCache, withIntermediateDirectories: true)
+        XCTAssertTrue(Zsign.prehash(appPath: source.appURL.path, cachePath: source.digestCacheURL.path))
+        let before = try digestCacheEntries(source.digestCacheURL)
+        let icon = source.appURL.appendingPathComponent("AppIcon60x60@2x.png")
+        try Data("changed".utf8).write(to: icon)
+        XCTAssertTrue(Zsign.prehash(appPath: source.appURL.path, cachePath: source.digestCacheURL.path))
+        let after = try digestCacheEntries(source.digestCacheURL)
+        XCTAssertEqual(after.count, before.count)
+        XCTAssertEqual(after["AppIcon60x60@2x.png"]?[3], Data(Insecure.SHA1.hash(data: Data("changed".utf8))).base64EncodedString())
+    }
+
+    func testExecutableNamesMatchHoweverTheyAreSpelled() async throws {
+        // An accent can be one code point or two. The file system treats both as the same name; the bytes differ.
+        let fm = FileManager.default
+        let composed = "Fixtur\u{E9}", decomposed = "Fixture\u{301}"
+        for (onDisk, inPlist) in [(composed, composed), (composed, decomposed), (decomposed, composed), (decomposed, decomposed)] {
+            let folder = try Paths.newTempDirectory()
+            defer { try? fm.removeItem(at: folder) }
+            try ArchiveBudget.unzip(fixture("Fixture.ipa"), to: folder)
+            let app = folder.appendingPathComponent("Payload/Fixture.app")
+            for (bundle, name) in [(app, "Fixture"), (app.appendingPathComponent("Frameworks/Helper.framework"), "Helper")] {
+                XCTAssertEqual(rename(bundle.path + "/" + name, bundle.path + "/" + onDisk), 0)
+                let plist = try XCTUnwrap(NSMutableDictionary(contentsOf: bundle.appendingPathComponent("Info.plist")))
+                plist["CFBundleExecutable"] = inPlist
+                XCTAssertTrue(plist.write(to: bundle.appendingPathComponent("Info.plist"), atomically: true))
+            }
+            let ipa = folder.appendingPathComponent("renamed.ipa")
+            try IPAWriter.zip(folder.appendingPathComponent("Payload"), to: ipa, compress: false)
+            let (source, cert) = try importFixture(ipa)
+            let signed = try await signAndUnpack(source, with: cert)
+            defer { signed.cleanup() }
+            let spelling = "\(onDisk.unicodeScalars.count) on disk, \(inPlist.unicodeScalars.count) in Info.plist"
+            for bundle in [signed.app, signed.app.appendingPathComponent("Frameworks/Helper.framework")] {
+                let seal = try XCTUnwrap(NSDictionary(contentsOf: bundle.appendingPathComponent("_CodeSignature/CodeResources")) as? [String: Any])
+                XCTAssertNil((seal["files2"] as? [String: Any])?[onDisk], "\(bundle.lastPathComponent): \(spelling)")
+                XCTAssertNil((seal["files"] as? [String: Any])?[onDisk], "\(bundle.lastPathComponent): \(spelling)")
+            }
+        }
+    }
+
+    func testInfoPlistCanBeALinkInsideTheApp() async throws {
+        let fm = FileManager.default
+        let (source, cert) = try importFixture()
+        let folder = source.appURL.appendingPathComponent("Resources", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try fm.moveItem(at: source.appURL.appendingPathComponent("Info.plist"), to: folder.appendingPathComponent("Info.plist"))
+        try fm.createSymbolicLink(atPath: source.appURL.appendingPathComponent("Info.plist").path, withDestinationPath: "Resources/Info.plist")
+        let signed = try await signAndUnpack(source, with: cert)
+        defer { signed.cleanup() }
+        try assertSealsMatchFiles(in: signed.app)
+    }
+
+    func testLinksToUnreadableFilesAreHashedByContent() throws {
+        let fm = FileManager.default
+        let (source, cert) = try importFixture()
+        for index in 0..<20 {
+            let target = source.appURL.appendingPathComponent("z\(index).txt")
+            try Data("contents".utf8).write(to: target)
+            try fm.createSymbolicLink(atPath: source.appURL.appendingPathComponent("a\(index)").path, withDestinationPath: target.lastPathComponent)
+            try fm.setAttributes([.posixPermissions: 0o200], ofItemAtPath: target.path)
+        }
+        try fm.createSymbolicLink(atPath: source.appURL.appendingPathComponent("nowhere").path, withDestinationPath: "missing")
+        // zsign alone, on the imported app: copying an app with files like these already fails.
+        XCTAssertTrue(Zsign.sign(appPath: source.appURL.path, provisionPath: cert.profileURL.path, p12Path: cert.p12URL.path, p12Password: "fixture"))
+        let seal = try XCTUnwrap(NSDictionary(contentsOf: source.appURL.appendingPathComponent("_CodeSignature/CodeResources")) as? [String: Any])
+        let files = try XCTUnwrap(seal["files2"] as? [String: [String: Any]])
+        for index in 0..<20 {
+            XCTAssertEqual(files["a\(index)"]?["hash2"] as? Data, Data(SHA256.hash(data: Data("contents".utf8))))
+        }
+        XCTAssertEqual(files["nowhere"]?["hash2"] as? Data, Data(SHA256.hash(data: Data())), "as before")
+    }
+
+    func testCancelledPrehashSavesNothing() throws {
+        let (source, _) = try importFixture()
+        let fm = FileManager.default
+        try fm.createDirectory(at: Paths.digestCache, withIntermediateDirectories: true)
+        let ticket = Zsign.prehashTicket()
+        Zsign.cancelPrehash()
+        XCTAssertFalse(Zsign.prehash(appPath: source.appURL.path, cachePath: source.digestCacheURL.path, ticket: ticket))
+        XCTAssertFalse(fm.fileExists(atPath: source.digestCacheURL.path))
+        XCTAssertTrue(Zsign.prehash(appPath: source.appURL.path, cachePath: source.digestCacheURL.path))
+        XCTAssertTrue(fm.fileExists(atPath: source.digestCacheURL.path))
+    }
+
+    func testBinaryWithoutRoomForASignatureCommandIsRefused() async throws {
+        let (source, cert) = try importFixture()
+        // The unsigned framework binary, with its code said to start 8 bytes after the load commands; the command
+        // that points to a signature takes 16.
+        let binary = source.appURL.appendingPathComponent("Frameworks/Helper.framework/Helper")
+        var data = try Data(contentsOf: binary)
+        func word(_ offset: Int) -> Int { (0..<4).reduce(0) { $0 | Int(data[offset + $1]) << (8 * $1) } }
+        func name(_ offset: Int) -> String { String(decoding: data[offset..<(offset + 16)].prefix { $0 != 0 }, as: UTF8.self) }
+        XCTAssertEqual(word(0), 0xFEED_FACF)
+        let end = 32 + word(20) + 8
+        var command = 32, patched = false
+        for _ in 0..<word(16) {
+            if word(command) == 0x19, name(command + 8) == "__TEXT" {
+                for section in 0..<word(command + 64) where name(command + 72 + section * 80) == "__text" {
+                    let field = command + 72 + section * 80 + 48
+                    for byte in 0..<4 { data[field + byte] = UInt8(truncatingIfNeeded: end >> (8 * byte)) }
+                    patched = true
+                }
+            }
+            command += word(command + 4)
+        }
+        XCTAssertTrue(patched)
+        try data.write(to: binary, options: .atomic)
+        do {
+            let signed = try await signAndUnpack(source, with: cert)
+            signed.cleanup()
+            XCTFail("signed a binary by writing over its code")
+        } catch {}
+    }
+
+    func testSignedBinariesStayExecutable() async throws {
+        let fm = FileManager.default
+        let source = try AppImporter.importIPA(at: fixture("Fixture.ipa"))
+        let cert = try CertificateImporter.importCertificate(
+            p12: fixture("test.p12"), profile: fixture("test.mobileprovision"), password: "fixture", nickname: "")
+        defer {
+            try? fm.removeItem(at: source.directory)
+            try? fm.removeItem(at: source.digestCacheURL)
+            try? fm.removeItem(at: cert.directory)
+            Keychain.delete(cert.id.uuidString)
+        }
+        let signed = try await signAndUnpack(source, with: cert)
+        defer { signed.cleanup() }
+        // Helper has no signature, so zsign makes room for one; that used to swap in a copy without execute permission.
+        for binary in ["Fixture", "Frameworks/Helper.framework/Helper"] {
+            let mode = try XCTUnwrap(fm.attributesOfItem(atPath: signed.app.appendingPathComponent(binary).path)[.posixPermissions] as? NSNumber).intValue
+            XCTAssertNotEqual(mode & 0o111, 0, "\(binary) is executable (\(String(mode, radix: 8)))")
+            XCTAssertTrue(Zsign.checkSigned(appExecutable: signed.app.appendingPathComponent(binary).path))
+        }
+    }
+
+    func testCloneIsAnIndependentCopyWithTheSameDates() throws {
+        let fm = FileManager.default
+        let folder = try Paths.newTempDirectory()
+        defer { try? fm.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("A.app/Sub", isDirectory: true)
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        let file = source.appendingPathComponent("file.txt")
+        try Data("original".utf8).write(to: file)
+        let date = Date(timeIntervalSince1970: 1_600_000_000)
+        try fm.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        try fm.createSymbolicLink(atPath: source.appendingPathComponent("link").path, withDestinationPath: "file.txt")
+
+        let copy = folder.appendingPathComponent("B.app")
+        try Signer.cloneOrCopy(folder.appendingPathComponent("A.app"), to: copy)
+        let copied = copy.appendingPathComponent("Sub/file.txt")
+        XCTAssertEqual(try fm.attributesOfItem(atPath: copied.path)[.modificationDate] as? Date, date)
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: copy.appendingPathComponent("Sub/link").path), "file.txt")
+        try Data("changed".utf8).write(to: copied)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "original")
+        XCTAssertThrowsError(try Signer.cloneOrCopy(folder.appendingPathComponent("A.app"), to: copy), "never over an existing folder")
     }
 }

@@ -33,6 +33,38 @@ Only `src/`, `swift/`, `Package.swift` and `LICENSE` were copied. Local patches 
 10. `src/signing.cpp` — DER entitlements: integers were written with their value as the length (and 0 appended 512 MB),
     and dates, decimals and data hit an assert. Integers are encoded properly; the others fail signing.
 11. `src/archo.cpp` — patch 3 added an integer 0 `keychain-access-groups` to wildcard entitlements without that key.
+12. `src/common/sha.cpp`, `src/common/sha.h`, `src/signing.cpp` — SHA-1 and SHA-256 go through CommonCrypto on Apple
+    platforms (OpenSSL elsewhere). The OpenSSL build the app links has no assembly, so its hashing ran in plain C,
+    several times slower than CommonCrypto's hardware SHA. Resource files are hashed for both digests in one pass. The
+    digests are unchanged: apart from nested binaries' signing times, CodeResources and CDHashes match the old build's.
+13. `src/bundle.cpp`, `src/common/sha.cpp` — CodeResources files are hashed on several threads (GCD), read in 1 MiB
+    pieces instead of mapped. A resource is hashed once per signing instead of again for every bundle around it; links
+    and files that signing writes still are. The plist is still assembled in the same order. A file that can't be read now fails
+    signing (a failed mapping used to give the digest of an empty file), a link to one included. Links that lead nowhere or to a folder hash
+    as empty, as before; a link to a folder used to crash.
+14. `src/bundle.cpp`, `src/bundle.h`, `swift/zsign.mm`, `swift/zsign.hpp`, `swift/zsign.swift` — a digest cache:
+    `zsign()` takes a file of resource digests keyed by path, size and nanosecond modification time, skips files that
+    still match, and saves new ones after signing. Mach-O files (by magic), links, CodeResources and
+    `embedded.mobileprovision` are never cached, since signing changes them. `zsignPrehash` fills the cache for an
+    unsigned app in the background; `zsignCancelPrehash` stops every one whose ticket (`zsignPrehashTicket`) was taken
+    before it, and those save nothing. Files are only told apart by date and size, so the app passes no cache when it
+    injects tweaks, whose files keep their own dates. zsign's own `.zsign_cache` is no longer written
+    (signing is always forced, so it was never read).
+15. `src/bundle.cpp` — the loose-file pass skipped only the current bundle's executable, so every nested bundle's
+    executable was signed twice: once without its bundle ID, then again by its bundle. Executables of bundles in
+    `folders` are now left to their bundle.
+16. `src/macho.cpp`, `src/archo.cpp` — when a thin binary has no room for its signature, the load commands are updated
+    and the file extended in place with `truncate`, instead of writing a whole copy and renaming it over. Rebuilt fat
+    binaries get the original's permissions back (the copy used to be 0644, so binaries lost execute permission).
+    The free load-command space is checked before any load command is changed, for all 16 bytes of the new command
+    (upstream asked for 4, and could write over the start of the code). Thin binaries over 4 GB are refused.
+17. `src/bundle.cpp`, `src/common/util.cpp`, `src/common/util.h` — finding what to sign walks the app once instead of
+    twice, and reads the files' first bytes on several threads, skipping files whose digests are cached. Opening every
+    file one by one took most of the signing time in apps with tens of thousands of files. The order is unchanged.
+18. `src/signing.cpp` — a binary's page hashes are worked out on several threads.
+19. `src/bundle.cpp` — a bundle's executable is found by the spelling its folder uses. An accented name can be written
+    in two ways that the file system treats as one; if Info.plist used the other, the executable was listed in its own
+    CodeResources, which signing it then broke.
 
 ## Upstream fixes
 

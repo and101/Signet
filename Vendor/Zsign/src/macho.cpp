@@ -83,7 +83,8 @@ bool ZMachO::OpenFile(const char* szPath)
 				}
 			}
 		} else if (MH_MAGIC == magic || MH_CIGAM == magic || MH_MAGIC_64 == magic || MH_CIGAM_64 == magic) {
-			if (!NewArchO(m_pBase, (uint32_t)m_sSize)) {
+			// PATCH(signet): lengths are 32-bit from here on, and growing the file by a cut-off one would shorten it.
+			if (m_sSize > UINT32_MAX || !NewArchO(m_pBase, (uint32_t)m_sSize)) {
 				ZLog::ErrorV(">>> Invalid mach-o file!\n");
 				return false;
 			}
@@ -173,6 +174,30 @@ bool ZMachO::ReallocCodeSignSpace()
 {
 	ZLog::Warn(">>> Realloc CodeSignature space... \n");
 
+#ifndef _WIN32
+	// PATCH(signet): a thin binary only needs its load commands updated and zeros appended, so extend it in place
+	// rather than writing a whole copy (and swapping it in with a new file's permissions). Fat binaries are rebuilt.
+	uint32_t uMagic = (NULL != m_pBase && m_sSize >= 4) ? *((uint32_t*)m_pBase) : 0;
+	bool bThin = (MH_MAGIC == uMagic || MH_CIGAM == uMagic || MH_MAGIC_64 == uMagic || MH_CIGAM_64 == uMagic);
+	if (bThin && 1 == m_arrArchOes.size()) {
+		uint32_t uNewLength = m_arrArchOes[0]->ReallocCodeSignSpace("");
+		if (uNewLength <= m_sSize) {
+			ZLog::Error(">>> Failed!\n");
+			return false;
+		}
+		if (!CloseFile() || 0 != truncate(m_strFile.c_str(), (off_t)uNewLength)) {
+			ZLog::ErrorV(">>> Failed! %s\n", strerror(errno));
+			return false;
+		}
+		ZLog::Warn(">>> Success!\n");
+		return OpenFile(m_strFile.c_str());
+	}
+
+	// PATCH(signet): the rebuilt file gets the original's permissions back.
+	struct stat stOriginal = { 0 };
+	bool bHasMode = (0 == stat(m_strFile.c_str(), &stOriginal));
+#endif
+
 	vector<uint32_t> arrMachOesSizes;
 	for (size_t i = 0; i < m_arrArchOes.size(); i++) {
 		string strNewArchOFile;
@@ -191,6 +216,11 @@ bool ZMachO::ReallocCodeSignSpace()
 		ZFile::RemoveFile(m_strFile.c_str());
 		string strNewArchOFile = m_strFile + ".archo.0";
 		if (0 == rename(strNewArchOFile.c_str(), m_strFile.c_str())) {
+#ifndef _WIN32
+			if (bHasMode) {
+				chmod(m_strFile.c_str(), stOriginal.st_mode & 07777);
+			}
+#endif
 			return OpenFile(m_strFile.c_str());
 		}
 	} else { //fat
@@ -258,6 +288,11 @@ bool ZMachO::ReallocCodeSignSpace()
 
 		ZFile::RemoveFile(m_strFile.c_str());
 		if (0 == rename(strNewFatMachOFile.c_str(), m_strFile.c_str())) {
+#ifndef _WIN32
+			if (bHasMode) {
+				chmod(m_strFile.c_str(), stOriginal.st_mode & 07777);
+			}
+#endif
 			return OpenFile(m_strFile.c_str());
 		}
 	}

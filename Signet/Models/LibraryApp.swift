@@ -54,6 +54,8 @@ struct LibraryApp: Codable, Identifiable, Hashable {
     var tweaksURL: URL { directory.appendingPathComponent("Tweaks", isDirectory: true) }
     var customIconURL: URL { directory.appendingPathComponent("custom-icon.png") }
     var customEntitlementsURL: URL { directory.appendingPathComponent("custom-entitlements.plist") }
+    /// zsign's digests of this app's files (imported apps only), keyed by path, size and modification time.
+    var digestCacheURL: URL { Paths.digestCache.appendingPathComponent("\(id.uuidString).digests") }
 
     /// The options a signed app was made with, including its custom icon and tweaks.
     var rememberedOptions: SigningOptions? {

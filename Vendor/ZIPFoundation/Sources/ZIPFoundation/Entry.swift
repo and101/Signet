@@ -128,6 +128,12 @@ public struct Entry: Equatable {
     public var fileAttributes: [FileAttributeKey: Any] {
         return FileManager.attributes(from: self)
     }
+    /// PATCH(signet): bytes of names, extra fields and comments the entry keeps in memory.
+    public var headerDataCount: Int {
+        let central = self.centralDirectoryStructure, local = self.localFileHeader
+        return central.fileNameData.count + central.extraFieldData.count + central.fileCommentData.count
+            + local.fileNameData.count + local.extraFieldData.count
+    }
     /// The `CRC32` checksum of the receiver.
     ///
     /// - Note: Always returns `0` for entries of type `EntryType.directory`.

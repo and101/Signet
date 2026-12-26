@@ -589,25 +589,23 @@ bool ZSign::SlotBuildCodeDirectory(bool bAlternate,
 	if (NULL != pCodeSlotsData && (uCodeSlotsDataLength == uCodeSlots * cdHeader.hashSize)) { //use exists
 		strOutput.append((const char*)pCodeSlotsData, uCodeSlotsDataLength);
 	} else {
-		uint8_t hash[32]; // large enough for both SHA1 (20) and SHA256 (32)
-		for (uint32_t i = 0; i < uPages; i++) {
-			if (1 == cdHeader.hashType) {
-				::SHA1(pCodeBase + uPageSize * i, uPageSize, hash);
-				strOutput.append((const char*)hash, 20);
-			} else {
-				::SHA256(pCodeBase + uPageSize * i, uPageSize, hash);
-				strOutput.append((const char*)hash, 32);
+		// PATCH(signet): page hashes go through ZSHA, which uses CommonCrypto on Apple platforms.
+		// They're worked out on several threads, 256 pages (1 MiB) at a time, each written to its own place.
+		size_t uSlotsStart = strOutput.size();
+		strOutput.resize(uSlotsStart + uCodeSlotsLength);
+		uint8_t* pSlots = (uint8_t*)&strOutput[uSlotsStart];
+		const uint32_t uGroup = 256;
+		ZUtil::ParallelFor((uCodeSlots + uGroup - 1) / uGroup, [&](size_t g) {
+			uint32_t uEnd = std::min(uCodeSlots, (uint32_t)(g + 1) * uGroup);
+			for (uint32_t i = (uint32_t)g * uGroup; i < uEnd; i++) {
+				uint32_t uLength = (i < uPages) ? uPageSize : uRemain;
+				if (1 == cdHeader.hashType) {
+					ZSHA::SHA1Raw(pCodeBase + uPageSize * i, uLength, pSlots + (size_t)i * 20);
+				} else {
+					ZSHA::SHA256Raw(pCodeBase + uPageSize * i, uLength, pSlots + (size_t)i * 32);
+				}
 			}
-		}
-		if (uRemain > 0) {
-			if (1 == cdHeader.hashType) {
-				::SHA1(pCodeBase + uPageSize * uPages, uRemain, hash);
-				strOutput.append((const char*)hash, 20);
-			} else {
-				::SHA256(pCodeBase + uPageSize * uPages, uRemain, hash);
-				strOutput.append((const char*)hash, 32);
-			}
-		}
+		});
 	}
 
 	return true;

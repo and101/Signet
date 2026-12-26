@@ -32,8 +32,13 @@ int zsign(
 	NSString *bundleversion,
 	bool adhoc,
 	bool dontGenerateEmbeddedMobileProvision,
+	NSString *digestCache,
 	void(^completionHandler)(BOOL success)
 );
+
+uint64_t zsignPrehashTicket(void);
+bool zsignPrehash(NSString *app, NSString *digestCache, uint64_t ticket);
+void zsignCancelPrehash(void);
 
 int checkCert(
 	NSString *prov,
