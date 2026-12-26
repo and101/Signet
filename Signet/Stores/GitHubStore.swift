@@ -8,6 +8,10 @@ final class GitHubStore {
     private(set) var caches: [UUID: GitHubReleaseCache] = [:]
     private(set) var errors: [UUID: String] = [:]
     private(set) var loading: Set<UUID> = []
+    /// The repo whose filters are being typed. It isn't auto-downloaded until they're finished.
+    var editingFiltersID: UUID?
+    /// Repos being checked by hand, which also asks for the Latest label.
+    @ObservationIgnored private var manualChecks: Set<UUID> = []
 
     /// Unauthenticated GitHub API calls are limited to 60 an hour, so automatic checks are spaced out.
     static let automaticRefreshInterval: TimeInterval = 30 * 60
@@ -27,21 +31,61 @@ final class GitHubStore {
     /// The tracked repo an app was downloaded from, if any. Signed copies keep the original download URL.
     func repo(for app: LibraryApp) -> TrackedRepo? {
         guard let sourceURL = app.sourceURL else { return nil }
-        return repos.first { GitHub.isDownload(sourceURL, from: $0) }
+        return repos.first { isDownload(sourceURL, from: $0) }
+    }
+
+    /// Whether an app downloaded from `url` is the IPA `repo` follows.
+    func isDownload(_ url: String, from repo: TrackedRepo) -> Bool {
+        guard let source = GitHub.repository(ofDownloadURL: url) else { return false }
+        let name = "\(source.owner)/\(source.name)"
+        if name.caseInsensitiveCompare(repo.fullName) != .orderedSame {
+            // After a rename, GitHub's download links use the new name.
+            guard let asset = allReleases(of: repo).lazy.compactMap(\.assets.first).first,
+                  let current = GitHub.repository(ofDownloadURL: asset.browserDownloadUrl.absoluteString),
+                  name.caseInsensitiveCompare("\(current.owner)/\(current.name)") == .orderedSame else { return false }
+        }
+        return isChosenAsset(url, of: repo)
+    }
+
+    /// A filter can match several IPAs in a release. Only the one it picks counts.
+    private func isChosenAsset(_ url: String, of repo: TrackedRepo) -> Bool {
+        guard GitHub.isChosenAsset(url, of: repo) else { return false }
+        guard AssetNameFilter(repo.assetFilter) != nil, let download = GitHub.download(ofURL: url),
+              let release = allReleases(of: repo).first(where: { $0.tagName == download.tag }),
+              release.assets.contains(where: { $0.name == download.file }) else { return true }
+        return GitHub.chosenAsset(in: release, for: repo)?.name == download.file
+    }
+
+    /// Every release known for the repo, including ones that aren't shown.
+    private func allReleases(of repo: TrackedRepo) -> [GitHubRelease] { caches[repo.id]?.allReleases ?? [] }
+
+    /// The release a download came from. If it isn't known any more, the URL still says which version it was.
+    private func release(ofDownload url: String, of repo: TrackedRepo) -> GitHubRelease? {
+        guard let tag = GitHub.download(ofURL: url)?.tag else { return nil }
+        return allReleases(of: repo).first { $0.tagName == tag }
+            ?? GitHubRelease(id: 0, tagName: tag, draft: false, prerelease: false, assets: [])
     }
 
     func releases(for repo: TrackedRepo) -> [GitHubRelease] {
-        GitHub.visibleReleases(caches[repo.id]?.releases ?? [], for: repo)
+        GitHub.visibleReleases(allReleases(of: repo), for: repo)
+    }
+
+    /// Whether the repo has releases to show, but every one of them is ignored.
+    func ignoresEverything(_ repo: TrackedRepo) -> Bool {
+        var all = repo
+        all.ignoredWords = nil
+        return releases(for: repo).isEmpty && !releases(for: all).isEmpty
     }
 
     func latest(for repo: TrackedRepo) -> (release: GitHubRelease, asset: GitHubAsset)? {
-        GitHub.latest(in: caches[repo.id]?.releases ?? [], for: repo)
+        GitHub.latest(in: allReleases(of: repo), for: repo, latestID: caches[repo.id]?.latestID)
     }
 
-    /// IPA names offered when choosing which one to track.
+    /// IPA names offered when choosing which one to track, spelled as in the latest release.
     func assetNames(for repo: TrackedRepo) -> [String] {
         var seen = Set<String>()
-        return releases(for: repo).prefix(3).flatMap(\.ipaAssets).map(\.name)
+        let latest = latest(for: repo).map { [$0.release] } ?? []
+        return (latest + releases(for: repo).prefix(3)).flatMap(\.ipaAssets).map(\.name)
             .filter { seen.insert(GitHub.assetKey($0)).inserted }
     }
 
@@ -51,13 +95,43 @@ final class GitHubStore {
         return library.apps.contains { $0.sourceURL == url.absoluteString }
     }
 
+    /// Copies the followed release can replace. Going from an ignored v7 to v6 isn't an update, so v7 doesn't count.
+    private func isReplaceable(_ url: String, by latest: GitHubRelease?, of repo: TrackedRepo) -> Bool {
+        guard let latest, let release = release(ofDownload: url, of: repo), GitHub.isIgnored(release, by: repo) else { return true }
+        return GitHub.compareVersions(release, latest) != .orderedDescending
+    }
+
+    private func copies(of repo: TrackedRepo, in apps: [LibraryApp]) -> [LibraryApp] {
+        let latest = latest(for: repo)?.release
+        return apps.filter { app in
+            app.sourceURL.map { isDownload($0, from: repo) && isReplaceable($0, by: latest, of: repo) } ?? false
+        }
+    }
+
     func status(of repo: TrackedRepo, in library: LibraryStore) -> GitHub.UpdateState {
-        let latest = latest(for: repo)
+        status(of: repo, apps: library.apps)
+    }
+
+    func status(of repo: TrackedRepo, apps: [LibraryApp]) -> GitHub.UpdateState {
+        guard let latest = latest(for: repo) else { return .noIPA }
+        let url = latest.asset.browserDownloadUrl
+        // After switching to another of the repo's IPAs, the last download says nothing about the new one.
+        let lastDownloaded = repo.lastDownloadedURL.flatMap {
+            $0 == url || isChosenAsset($0.absoluteString, of: repo) && isReplaceable($0.absoluteString, by: latest.release, of: repo) ? $0 : nil
+        }
+        let copies = copies(of: repo, in: apps).compactMap(\.sourceURL)
+        let downloaded = copies + [lastDownloaded?.absoluteString].compactMap { $0 }
         return GitHub.updateState(
-            latest: latest?.asset.browserDownloadUrl,
-            lastDownloaded: repo.lastDownloadedURL,
-            inLibrary: latest.map { isInLibrary($0.asset, library: library) } ?? false,
-            hasOlderInLibrary: library.apps.contains { $0.sourceURL.map { GitHub.isDownload($0, from: repo) } ?? false }
+            latest: url,
+            lastDownloaded: lastDownloaded,
+            // The tag and file name still match after the repo is renamed.
+            inLibrary: apps.contains { $0.sourceURL == url.absoluteString } || downloaded.contains {
+                GitHub.download(ofURL: $0).map { $0.tag == latest.release.tagName && $0.file == latest.asset.name } ?? false
+            },
+            hasOlderInLibrary: !copies.isEmpty,
+            hasNewer: downloaded.contains {
+                release(ofDownload: $0, of: repo).map { GitHub.isNewer($0, than: latest.release) } ?? false
+            }
         )
     }
 
@@ -66,10 +140,12 @@ final class GitHubStore {
     }
 
     /// Tracked repos with a newer release than the copy in the library, for the Library's Updates list.
-    func updates(in library: LibraryStore) -> [GitHubUpdate] {
+    func updates(in library: LibraryStore) -> [GitHubUpdate] { updates(apps: library.apps) }
+
+    func updates(apps: [LibraryApp]) -> [GitHubUpdate] {
         repos.compactMap { repo in
-            guard status(of: repo, in: library) == .updateAvailable, let latest = latest(for: repo) else { return nil }
-            let local = library.apps.filter { $0.sourceURL.map { GitHub.isDownload($0, from: repo) } ?? false }
+            guard status(of: repo, apps: apps) == .updateAvailable, let latest = latest(for: repo) else { return nil }
+            let local = copies(of: repo, in: apps)
                 .max { SourceUpdates.compare($0.version, $1.version) == .orderedAscending }
             return GitHubUpdate(repo: repo, release: latest.release, asset: latest.asset, local: local)
         }
@@ -129,18 +205,35 @@ final class GitHubStore {
     // MARK: - Checking for releases
 
     /// Fetches releases, then downloads the newest IPA when the repo auto-downloads and the library lacks it.
-    func refresh(_ repo: TrackedRepo, library: LibraryStore? = nil) async {
+    func refresh(_ repo: TrackedRepo, library: LibraryStore? = nil, automatic: Bool = false) async {
+        if !automatic { manualChecks.insert(repo.id) }
         guard !loading.contains(repo.id) else { return }
         loading.insert(repo.id)
-        defer { loading.remove(repo.id) }
+        defer {
+            loading.remove(repo.id)
+            manualChecks.remove(repo.id)
+        }
         do {
             let cached = caches[repo.id]
-            let (releases, etag) = try await fetchReleases(of: repo, etag: cached?.releases.isEmpty == false ? cached?.etag : nil)
-            caches[repo.id] = GitHubReleaseCache(releases: releases ?? cached?.releases ?? [], etag: etag ?? cached?.etag, checkedAt: Date())
+            let (fetched, etag) = try await fetchReleases(of: repo, etag: cached?.releases.isEmpty == false ? cached?.etag : nil)
+            let releases = fetched ?? cached?.releases ?? []
+            var latestID = cached?.latestID
+            var latest = cached?.latest
+            // The list doesn't say which release is labelled Latest. To save requests, automatic checks only ask when
+            // the list changed.
+            if releases.isEmpty {
+                (latestID, latest) = (nil, nil)
+            } else if fetched != nil || latestID == nil || manualChecks.contains(repo.id) {
+                latest = try await fetchLatestRelease(of: repo)
+                latestID = latest?.id ?? 0
+            }
+            guard self.repo(repo.id) != nil else { return } // deleted meanwhile
+            caches[repo.id] = GitHubReleaseCache(releases: releases, latestID: latestID, latest: latest, etag: etag ?? cached?.etag, checkedAt: Date())
             errors[repo.id] = nil
             cacheFile.save(caches)
         } catch {
-            errors[repo.id] = error.localizedDescription
+            if self.repo(repo.id) != nil { errors[repo.id] = error.localizedDescription }
+            return
         }
         if let library { autoDownloadIfNeeded(repo.id, library: library) }
     }
@@ -152,7 +245,7 @@ final class GitHubStore {
         }
         await withTaskGroup(of: Void.self) { group in
             for repo in due {
-                group.addTask { await self.refresh(repo, library: library) }
+                group.addTask { await self.refresh(repo, library: library, automatic: !force) }
             }
         }
     }
@@ -178,18 +271,25 @@ final class GitHubStore {
         update(current)
     }
 
-    /// Records a failed or cancelled download so automatic checks don't keep fetching it.
+    /// Records a failed or cancelled download so automatic checks don't keep fetching it. They only fetch the newest
+    /// release, so an older one doesn't replace the marker.
     func markFailed(_ asset: GitHubAsset, repoID: UUID) {
-        guard var current = repo(repoID) else { return }
+        guard var current = repo(repoID), latest(for: current)?.asset.id == asset.id else { return }
         current.failedDownloadURL = asset.browserDownloadUrl
         update(current)
     }
 
     private func autoDownloadIfNeeded(_ id: UUID, library: LibraryStore) {
-        guard let repo = repo(id), let latest = latest(for: repo),
+        guard let repo = repo(id), let next = nextAutoDownload(id, apps: library.apps) else { return }
+        download(next.asset, from: next.release, of: repo, library: library)
+    }
+
+    /// The release an automatic check would download now.
+    func nextAutoDownload(_ id: UUID, apps: [LibraryApp]) -> (release: GitHubRelease, asset: GitHubAsset)? {
+        guard editingFiltersID != id, caches[id]?.latestID != nil, let repo = repo(id), let latest = latest(for: repo),
               GitHub.shouldAutoDownload(repo, latest: latest.asset.browserDownloadUrl,
-                                        inLibrary: isInLibrary(latest.asset, library: library)) else { return }
-        download(latest.asset, from: latest.release, of: repo, library: library)
+                                        inLibrary: status(of: repo, apps: apps) == .upToDate) else { return nil }
+        return latest
     }
 
     // MARK: - API
@@ -219,8 +319,19 @@ final class GitHubStore {
         }
     }
 
-    /// GET against the GitHub API. Data is nil for 304 Not Modified.
-    private func get(_ path: String, etag: String?) async throws -> (Data?, HTTPURLResponse) {
+    /// The release GitHub labels Latest, or nil when the repo only has pre-releases.
+    private func fetchLatestRelease(of repo: TrackedRepo) async throws -> GitHubRelease? {
+        let (data, _) = try await get("repos/\(repo.owner)/\(repo.name)/releases/latest", etag: nil, optional: true)
+        guard let data else { return nil }
+        do {
+            return try GitHub.decoder.decode(GitHubRelease.self, from: data)
+        } catch {
+            throw AppError("Couldn't read GitHub's latest release.")
+        }
+    }
+
+    /// GET against the GitHub API. Data is nil for 304 Not Modified, and for 404 Not Found when `optional`.
+    private func get(_ path: String, etag: String?, optional: Bool = false) async throws -> (Data?, HTTPURLResponse) {
         var request = URLRequest(url: URL(string: "https://api.github.com/" + path)!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
@@ -234,6 +345,7 @@ final class GitHubStore {
         switch http.statusCode {
         case 200..<300: return (data, http)
         case 304: return (nil, http)
+        case 404 where optional: return (nil, http)
         case 404: throw AppError("Repo not found. Private repos aren't supported.")
         case 403, 429:
             if http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0" || http.statusCode == 429 {

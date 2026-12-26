@@ -603,6 +603,9 @@
         }
       }
     },
+    "Couldn't read GitHub's latest release." : {
+
+    },
     "Couldn't read GitHub's list of releases." : {
 
     },
@@ -861,6 +864,9 @@
     "Error" : {
 
     },
+    "Every release is ignored." : {
+
+    },
     "Expired" : {
 
     },
@@ -962,6 +968,12 @@
 
     },
     "HTTP %lld" : {
+
+    },
+    "Ignore Releases" : {
+
+    },
+    "Ignore Releases: hides releases with any of these words in the tag or title." : {
 
     },
     "IPA" : {
@@ -1150,6 +1162,15 @@
     "Name" : {
 
     },
+    "Name Contains" : {
+
+    },
+    "Name Contains: every word must match. Use - to exclude a word and a comma for a second choice." : {
+
+    },
+    "Name Contains…" : {
+
+    },
     "Name Rules" : {
 
     },
@@ -1187,6 +1208,9 @@
 
     },
     "No install certificate yet." : {
+
+    },
+    "No matching IPA" : {
 
     },
     "No release has an IPA attached." : {
@@ -1763,6 +1787,9 @@
 
     },
     "Track GitHub Repo" : {
+
+    },
+    "Tracked Release" : {
 
     },
     "Tracking" : {

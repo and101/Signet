@@ -12,6 +12,10 @@ struct TrackedRepo: Codable, Identifiable, Hashable {
     /// Name of the IPA to use when a release has several (e.g. `UTM.ipa` vs `UTM-SE.ipa`).
     /// Version numbers in the name are ignored when matching. Nil picks the first IPA.
     var assetName: String?
+    /// Words to look for in the IPA's name, used instead of `assetName`. See `AssetNameFilter`.
+    var assetFilter: String?
+    /// Releases with any of these words in their tag or title are left out. Separated by spaces or commas.
+    var ignoredWords: String?
     var includePrereleases = false
     /// Download new releases into the library when they're found.
     var autoDownload = false
@@ -25,6 +29,11 @@ struct TrackedRepo: Codable, Identifiable, Hashable {
     var certificateID: UUID?
 
     var fullName: String { "\(owner)/\(name)" }
+
+    /// What the IPA has to match, nil when any will do.
+    var assetChoice: String? {
+        AssetNameFilter(assetFilter) != nil ? assetFilter : assetName?.nonEmpty
+    }
 
     /// The repo name, or the owner when the name is generic (`NeoFreeBird/app` shows as NeoFreeBird).
     var displayName: String {
@@ -54,6 +63,8 @@ struct TrackedRepo: Codable, Identifiable, Hashable {
         avatarURL = try c.decodeIfPresent(URL.self, forKey: .avatarURL)
         dateAdded = try c.decodeIfPresent(Date.self, forKey: .dateAdded) ?? Date()
         assetName = try c.decodeIfPresent(String.self, forKey: .assetName)
+        assetFilter = try c.decodeIfPresent(String.self, forKey: .assetFilter)
+        ignoredWords = try c.decodeIfPresent(String.self, forKey: .ignoredWords)
         includePrereleases = try c.decodeIfPresent(Bool.self, forKey: .includePrereleases) ?? false
         autoDownload = try c.decodeIfPresent(Bool.self, forKey: .autoDownload) ?? false
         lastDownloadedURL = try c.decodeIfPresent(URL.self, forKey: .lastDownloadedURL)
@@ -94,11 +105,61 @@ struct GitHubAsset: Codable, Hashable, Identifiable {
     }
 }
 
+/// Picks an IPA by words in its name, ignoring case. Every word in an option has to match, `-word` must not, and
+/// commas separate options tried in order: `sideloaded twitter, sideloaded -beta`.
+struct AssetNameFilter {
+    private struct Option {
+        var required: [String] = []
+        var excluded: [String] = []
+
+        func matches(_ name: String) -> Bool {
+            required.allSatisfy { name.localizedCaseInsensitiveContains($0) }
+                && !excluded.contains { name.localizedCaseInsensitiveContains($0) }
+        }
+    }
+
+    private let options: [Option]
+
+    /// Nil when there's nothing to match.
+    init?(_ text: String?) {
+        options = (text ?? "").split(separator: ",").compactMap { part in
+            var option = Option()
+            for word in part.split(whereSeparator: \.isWhitespace) {
+                if word.hasPrefix("-") {
+                    if word.count > 1 { option.excluded.append(String(word.dropFirst())) }
+                } else {
+                    option.required.append(String(word))
+                }
+            }
+            return option.required.isEmpty && option.excluded.isEmpty ? nil : option
+        }
+        if options.isEmpty { return nil }
+    }
+
+    func matches(_ name: String) -> Bool { options.contains { $0.matches(name) } }
+
+    func firstMatch(in assets: [GitHubAsset]) -> GitHubAsset? {
+        for option in options {
+            if let match = assets.first(where: { option.matches($0.name) }) { return match }
+        }
+        return nil
+    }
+}
+
 /// Last fetched releases for a repo, kept on disk so the ETag can skip unchanged responses.
 struct GitHubReleaseCache: Codable {
     var releases: [GitHubRelease]
+    /// The release GitHub labels Latest. Nil when it hasn't been fetched, 0 when the repo has none.
+    var latestID: Int?
+    /// That release as last fetched. It can be older than the ones in the list.
+    var latest: GitHubRelease?
     var etag: String?
     var checkedAt: Date
+
+    var allReleases: [GitHubRelease] {
+        guard let latest else { return releases }
+        return releases.filter { $0.id != latest.id } + [latest]
+    }
 }
 
 enum GitHub {
@@ -137,11 +198,20 @@ enum GitHub {
         return (parts[0], parts[1])
     }
 
-    /// Picks the IPA matching `preferred` (ignoring version numbers), or the first IPA.
+    /// The tag and file name in a release download URL.
+    static func download(ofURL url: String) -> (tag: String, file: String)? {
+        guard repository(ofDownloadURL: url) != nil, let path = URLComponents(string: url)?.path else { return nil }
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count >= 6, let file = parts.last else { return nil }
+        return (parts[4..<(parts.count - 1)].joined(separator: "/"), file)
+    }
+
+    /// Picks the IPA matching the repo's filter or chosen name (ignoring version numbers), or the first IPA.
     /// Returns nil when a preference is set and nothing matches, so a different app isn't downloaded.
-    static func preferredAsset(in release: GitHubRelease, named preferred: String?) -> GitHubAsset? {
+    static func chosenAsset(in release: GitHubRelease, for repo: TrackedRepo) -> GitHubAsset? {
         let ipas = release.ipaAssets
-        guard let preferred, !preferred.isEmpty else { return ipas.first }
+        if let filter = AssetNameFilter(repo.assetFilter) { return filter.firstMatch(in: ipas) }
+        guard let preferred = repo.assetName, !preferred.isEmpty else { return ipas.first }
         if let exact = ipas.first(where: { $0.name.caseInsensitiveCompare(preferred) == .orderedSame }) {
             return exact
         }
@@ -160,8 +230,14 @@ enum GitHub {
         guard let parsed = repository(ofDownloadURL: url),
               parsed.owner.caseInsensitiveCompare(repo.owner) == .orderedSame,
               parsed.name.caseInsensitiveCompare(repo.name) == .orderedSame else { return false }
-        guard let preferred = repo.assetName, !preferred.isEmpty else { return true }
+        return isChosenAsset(url, of: repo)
+    }
+
+    /// Whether the file at a download URL is the IPA the repo follows. Doesn't check that it came from the repo.
+    static func isChosenAsset(_ url: String, of repo: TrackedRepo) -> Bool {
         let file = URL(string: url)?.lastPathComponent.removingPercentEncoding ?? ""
+        if let filter = AssetNameFilter(repo.assetFilter) { return filter.matches(file) }
+        guard let preferred = repo.assetName, !preferred.isEmpty else { return true }
         return assetKey(file) == assetKey(preferred)
     }
 
@@ -181,9 +257,11 @@ enum GitHub {
     ///   - lastDownloaded: the repo's last downloaded IPA.
     ///   - inLibrary: whether the newest IPA is in the library.
     ///   - hasOlderInLibrary: whether any app from this repo is in the library.
-    static func updateState(latest: URL?, lastDownloaded: URL?, inLibrary: Bool, hasOlderInLibrary: Bool) -> UpdateState {
+    ///   - hasNewer: whether something newer was already downloaded, like a pre-release picked by hand.
+    static func updateState(latest: URL?, lastDownloaded: URL?, inLibrary: Bool, hasOlderInLibrary: Bool,
+                            hasNewer: Bool = false) -> UpdateState {
         guard let latest else { return .noIPA }
-        if inLibrary || lastDownloaded == latest { return .upToDate }
+        if inLibrary || hasNewer || lastDownloaded == latest { return .upToDate }
         return lastDownloaded != nil || hasOlderInLibrary ? .updateAvailable : .notDownloaded
     }
 
@@ -197,16 +275,67 @@ enum GitHub {
     /// Releases worth showing for a repo, newest first.
     static func visibleReleases(_ releases: [GitHubRelease], for repo: TrackedRepo) -> [GitHubRelease] {
         releases
-            .filter { !$0.draft && (repo.includePrereleases || !$0.prerelease) && !$0.ipaAssets.isEmpty }
+            .filter { !$0.draft && (repo.includePrereleases || !$0.prerelease) && !$0.ipaAssets.isEmpty && !isIgnored($0, by: repo) }
             .sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
     }
 
-    /// The newest release that has the repo's chosen IPA.
-    static func latest(in releases: [GitHubRelease], for repo: TrackedRepo) -> (release: GitHubRelease, asset: GitHubAsset)? {
-        for release in visibleReleases(releases, for: repo) {
-            if let asset = preferredAsset(in: release, named: repo.assetName) { return (release, asset) }
+    static func isIgnored(_ release: GitHubRelease, by repo: TrackedRepo) -> Bool {
+        (repo.ignoredWords ?? "").split { $0 == "," || $0.isWhitespace }.contains { word in
+            release.tagName.localizedCaseInsensitiveContains(word) || release.title.localizedCaseInsensitiveContains(word)
         }
-        return nil
+    }
+
+    /// The version in a tag (`v5.0.9-2` is 5.0.9, `v6-rc1` is v6), nil for tags like `nightly`.
+    static func version(ofTag tag: String) -> String? {
+        guard let range = tag.range(of: #"\d+(\.\d+)+|^[vV]?\d+(?=$|[-+_])"#, options: .regularExpression) else { return nil }
+        return String(tag[range])
+    }
+
+    /// Nil when the versions say nothing about which is newer: a tag without one, or a project that switched between
+    /// dates and version numbers (`2024.10` and `1.0`).
+    static func compareVersions(_ release: GitHubRelease, _ other: GitHubRelease) -> ComparisonResult? {
+        guard let version = version(ofTag: release.tagName), let otherVersion = self.version(ofTag: other.tagName) else { return nil }
+        func looksLikeDate(_ version: String) -> Bool {
+            (Int(version.drop { !$0.isNumber }.prefix { $0.isNumber }) ?? .max) >= 1000
+        }
+        guard looksLikeDate(version) == looksLikeDate(otherVersion) else { return nil }
+        return SourceUpdates.compare(version, otherVersion)
+    }
+
+    private static func isLater(_ release: GitHubRelease, than other: GitHubRelease) -> Bool {
+        release.publishedAt ?? .distantPast > other.publishedAt ?? .distantPast
+    }
+
+    /// Whether a release has a higher version, or the same or an unclear one and a later date. Projects can keep an
+    /// old version going next to the new one, so v6.12.0 released a minute after v7.5.0 isn't newer.
+    static func isNewer(_ release: GitHubRelease, than other: GitHubRelease) -> Bool {
+        switch compareVersions(release, other) {
+        case .orderedDescending: true
+        case .orderedAscending: false
+        default: isLater(release, than: other)
+        }
+    }
+
+    /// The release to follow, among those with the repo's chosen IPA: the one GitHub labels Latest, or the newest
+    /// when that one doesn't have the IPA. With pre-releases on, one published since that's also newer comes first.
+    static func latest(in releases: [GitHubRelease], for repo: TrackedRepo, latestID: Int? = nil)
+        -> (release: GitHubRelease, asset: GitHubAsset)? {
+        typealias Match = (release: GitHubRelease, asset: GitHubAsset)
+        let matches: [Match] = visibleReleases(releases, for: repo).compactMap { release in
+            chosenAsset(in: release, for: repo).map { (release, $0) }
+        }
+        func newest(_ matches: [Match]) -> Match? {
+            matches.dropFirst().reduce(matches.first) { best, next in
+                best.map { compareVersions(next.release, $0.release) } == .orderedDescending ? next : best
+            }
+        }
+        let stable = matches.filter { !$0.release.prerelease }
+        let best = stable.first { $0.release.id == latestID } ?? newest(stable)
+        let prereleases = matches.filter { match in
+            match.release.prerelease
+                && best.map { isLater(match.release, than: $0.release) && isNewer(match.release, than: $0.release) } ?? true
+        }
+        return newest(prereleases) ?? best
     }
 
     static let decoder: JSONDecoder = {
