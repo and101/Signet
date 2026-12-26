@@ -86,12 +86,13 @@ final class BackupTests: XCTestCase {
         try Backup.create(Backup.Contents(certificates: [record], defaultCertificateID: nil, sources: [], repos: [],
                                           signingDefaults: SigningOptions(), library: []),
                           password: "right", to: url)
-        let before = try FileManager.default.contentsOfDirectory(atPath: Paths.temp.path).count
+        // Folders deleted by earlier tests can still be disappearing, so look for new items instead of counting.
+        let before = Set(try FileManager.default.contentsOfDirectory(atPath: Paths.temp.path))
 
         XCTAssertThrowsError(try Backup.open(url, password: "wrong")) { error in
             XCTAssertTrue(error.localizedDescription.contains("password"))
         }
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: Paths.temp.path).count, before,
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: Paths.temp.path)).subtracting(before), [],
                        "nothing is unpacked before the password checks out")
     }
 
