@@ -56,7 +56,8 @@ let package = Package(
 			cxxSettings: [
 				.headerSearchPath("src"),
 				.headerSearchPath("src/common"),
-				.unsafeFlags(["-std=c++17"])
+				// OPENSSL_assert puts file paths in the app. Leave out the folder they were built in.
+				.unsafeFlags(["-std=c++17", "-fmacro-prefix-map=\(Context.packageDirectory)/="])
 			],
 			linkerSettings: [
 				.linkedFramework("OpenSSL"),

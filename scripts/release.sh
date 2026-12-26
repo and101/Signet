@@ -24,6 +24,13 @@ xcodebuild build -project Signet.xcodeproj -scheme Signet -configuration Release
 
 mkdir -p build "$STAGE/Payload"
 ditto "$DERIVED/Build/Products/Release-iphoneos/Signet.app" "$STAGE/Payload/Signet.app"
+# Debug symbols list the path of every source file on this Mac.
+xcrun strip -S "$STAGE/Payload/Signet.app/Signet"
+if LC_ALL=C grep -rqaF "$HOME/" "$STAGE/Payload"; then
+  echo "The app contains paths from this Mac:" >&2
+  LC_ALL=C grep -rlaF "$HOME/" "$STAGE/Payload" >&2
+  exit 1
+fi
 rm -f build/Signet.ipa
 (cd "$STAGE" && zip -qry -X "$OLDPWD/build/Signet.ipa" Payload)
 SIZE=$(stat -f %z build/Signet.ipa)

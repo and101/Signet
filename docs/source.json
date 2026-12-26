@@ -22,7 +22,7 @@
           "buildVersion": "6",
           "date": "2026-12-26",
           "localizedDescription": "New\n\n- Pause and resume downloads from the Library or a GitHub repo's page. If a server can't resume, the download starts again.\n- Downloads show their speed and time left, with the same progress ring everywhere. Tap the ring to cancel.\n- Name Contains. Choose a GitHub repo's IPA by words in its name, such as \"sideloaded -beta\".\n- Ignore Releases. Hide a repo's releases by words in their tag or title, such as \"beta\".\n\nImproved\n\n- Importing and signing are much faster, especially for large apps.\n- Signet follows the release GitHub marks as Latest. Projects that keep an older version going no longer send you back to it.\n- Updates and automatic downloads never go to a lower version than the one you downloaded.\n- Downloads and updates slide in and out of the Library.\n\nFixed\n\n- GitHub updates no longer disappear from Updates while they download.\n- A failed check for releases no longer starts an automatic download.\n- Repos renamed on GitHub keep their downloads and signing defaults.\n- Apps whose main file has an accented name are now signed correctly.\n\nRequirements\n\niOS 17 or later. Direct install needs LocalDevVPN and a pairing file made on a computer.",
-          "size": 12564069,
+          "size": 11841781,
           "downloadURL": "https://github.com/and101/Signet/releases/download/v1.3.0/Signet.ipa",
           "minOSVersion": "17.0"
         }
