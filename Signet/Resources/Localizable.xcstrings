@@ -4,20 +4,60 @@
     "" : {
 
     },
-    "%@ Installed" : {
+    "%@ ·" : {
 
     },
-    "%@ Is %@" : {
+    "%@ · %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%1$@ Is %2$@"
+            "value" : "%1$@ · %2$@"
           }
         }
       }
     },
-    "%@ Sent to iOS" : {
+    "%@ · %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "%@ · %@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ of %3$@"
+          }
+        }
+      }
+    },
+    "%@ · Expires %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Expires %2$@"
+          }
+        }
+      }
+    },
+    "%@ → %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ → %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "%@ changed while it was being packaged." : {
 
     },
     "%@ contains an unsafe path: %@" : {
@@ -64,6 +104,19 @@
         }
       }
     },
+    "%@ Installed" : {
+
+    },
+    "%@ Is %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Is %2$@"
+          }
+        }
+      }
+    },
     "%@ is already tracked." : {
 
     },
@@ -71,6 +124,9 @@
 
     },
     "%@ isn't a .dylib, .framework or .deb." : {
+
+    },
+    "%@ isn't a file, folder or link." : {
 
     },
     "%@ isn't a readable entitlements file, or it's too large." : {
@@ -104,6 +160,9 @@
     "%@ points its executable outside itself, so it wasn't injected." : {
 
     },
+    "%@ Sent to iOS" : {
+
+    },
     "%@ uses an unknown archive format (%@)." : {
       "localizations" : {
         "en" : {
@@ -115,68 +174,6 @@
       }
     },
     "%@ uses zstd compression, which isn't supported." : {
-
-    },
-    "%@ ·" : {
-
-    },
-    "%@ · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · %2$@"
-          }
-        }
-      }
-    },
-    "%@ · %@ of %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · %2$@ of %3$@"
-          }
-        }
-      }
-    },
-    "%@ · %@ · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · %2$@ · %3$@"
-          }
-        }
-      }
-    },
-    "%@ · Expires %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · Expires %2$@"
-          }
-        }
-      }
-    },
-    "%@ → %@ · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ → %2$@ · %3$@"
-          }
-        }
-      }
-    },
-    "%@'s files are missing. Re-add the certificate and try again." : {
-
-    },
-    "%@'s files are too large or aren't regular files, so it can't be backed up." : {
-
-    },
-    "%@'s password is missing. Re-add the certificate and try again." : {
 
     },
     "%@, %@" : {
@@ -202,6 +199,15 @@
     "%@. The pairing file may have expired after an iOS update or reset. Make a new one with iloader." : {
 
     },
+    "%@'s files are missing. Re-add the certificate and try again." : {
+
+    },
+    "%@'s files are too large or aren't regular files, so it can't be backed up." : {
+
+    },
+    "%@'s password is missing. Re-add the certificate and try again." : {
+
+    },
     "%@/s" : {
 
     },
@@ -218,6 +224,9 @@
         }
       }
     },
+    "→ %@" : {
+
+    },
     "1. Download the Profile" : {
 
     },
@@ -228,6 +237,9 @@
 
     },
     "A direct install is still running. Try again when it finishes." : {
+
+    },
+    "A file's path is too long to package." : {
 
     },
     "A link sent a certificate and profile. You can review them before saving." : {
@@ -251,6 +263,18 @@
     "Add .dylib, .framework or .deb" : {
 
     },
+    "Add a .p12 and its provisioning profile to start signing." : {
+
+    },
+    "Add a Certificate" : {
+
+    },
+    "Add a certificate first." : {
+
+    },
+    "Add an AltStore source or a GitHub repo." : {
+
+    },
     "Add App" : {
 
     },
@@ -258,6 +282,9 @@
 
     },
     "Add ElleKit When Needed" : {
+
+    },
+    "Add one to start signing." : {
 
     },
     "Add Rule" : {
@@ -273,21 +300,6 @@
 
     },
     "Add This Source?" : {
-
-    },
-    "Add a .p12 and its provisioning profile to start signing." : {
-
-    },
-    "Add a Certificate" : {
-
-    },
-    "Add a certificate first." : {
-
-    },
-    "Add an AltStore source or a GitHub repo." : {
-
-    },
-    "Add one to start signing." : {
 
     },
     "Adding ElleKit (CydiaSubstrate.framework)…" : {
@@ -322,6 +334,9 @@
       }
     },
     "An archive entry exceeds the extraction size limit." : {
+
+    },
+    "and101" : {
 
     },
     "Another direct install is still finishing. Try again in a moment." : {
@@ -477,6 +492,12 @@
     "Close" : {
 
     },
+    "com.example.app" : {
+
+    },
+    "com.me.app" : {
+
+    },
     "Compress IPA" : {
 
     },
@@ -510,28 +531,7 @@
     "Couldn't Add" : {
 
     },
-    "Couldn't Add Certificate" : {
-
-    },
-    "Couldn't Add File" : {
-
-    },
-    "Couldn't Back Up" : {
-
-    },
-    "Couldn't Restore" : {
-
-    },
-    "Couldn't Send" : {
-
-    },
-    "Couldn't Verify" : {
-
-    },
     "Couldn't add a Frameworks run path (%@). Tweaks may not load." : {
-
-    },
-    "Couldn't add a Frameworks run path to %@. Tweaks may not load there." : {
 
     },
     "Couldn't add a Frameworks run path to %@: %@" : {
@@ -544,7 +544,22 @@
         }
       }
     },
+    "Couldn't add a Frameworks run path to %@. Tweaks may not load there." : {
+
+    },
     "Couldn't add a Frameworks run path: %@" : {
+
+    },
+    "Couldn't Add Certificate" : {
+
+    },
+    "Couldn't Add File" : {
+
+    },
+    "Couldn't Back Up" : {
+
+    },
+    "Couldn't compress the IPA." : {
 
     },
     "Couldn't create the backup's encryption key." : {
@@ -578,19 +593,26 @@
     "Couldn't open the app that asked for the certificate." : {
 
     },
+    "Couldn't package %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Couldn't package %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "Couldn't reach the installer" : {
+
+    },
     "Couldn't reach the iPhone's file service" : {
 
     },
     "Couldn't reach the iPhone's services" : {
 
     },
-    "Couldn't reach the installer" : {
-
-    },
     "Couldn't reach this source over HTTPS. To use HTTP, turn on Allow HTTP in Settings." : {
-
-    },
-    "Couldn't read %@ for the backup." : {
 
     },
     "Couldn't read %@ for the backup: %@" : {
@@ -603,6 +625,12 @@
         }
       }
     },
+    "Couldn't read %@ for the backup." : {
+
+    },
+    "Couldn't read extension metadata in %@." : {
+
+    },
     "Couldn't read GitHub's latest release." : {
 
     },
@@ -610,9 +638,6 @@
 
     },
     "Couldn't read Info.plist." : {
-
-    },
-    "Couldn't read extension metadata in %@." : {
 
     },
     "Couldn't read the .p12 (%d)." : {
@@ -637,10 +662,16 @@
     "Couldn't read the provisioning profile." : {
 
     },
+    "Couldn't Restore" : {
+
+    },
     "Couldn't save the library, so %@ wasn't added. Free up space and try again." : {
 
     },
     "Couldn't save the password to the keychain (%d)." : {
+
+    },
+    "Couldn't Send" : {
 
     },
     "Couldn't start the install server." : {
@@ -662,16 +693,19 @@
     "Couldn't unzip the IPA: %@" : {
 
     },
+    "Couldn't Verify" : {
+
+    },
     "Couldn't write %@/Info.plist." : {
 
     },
     "Couldn't write Info.plist." : {
 
     },
-    "Create New Certificate" : {
+    "Create a new certificate?" : {
 
     },
-    "Create a new certificate?" : {
+    "Create New Certificate" : {
 
     },
     "Created" : {
@@ -707,6 +741,9 @@
     "Delete" : {
 
     },
+    "Delete (%lld)" : {
+
+    },
     "Delete %@?" : {
 
     },
@@ -719,9 +756,6 @@
           }
         }
       }
-    },
-    "Delete (%lld)" : {
-
     },
     "Delete Certificate" : {
 
@@ -780,10 +814,10 @@
     "Done" : {
 
     },
-    "Done once: Signet's server needs a certificate your iPhone trusts." : {
+    "Done — %@" : {
 
     },
-    "Done — %@" : {
+    "Done once: Signet's server needs a certificate your iPhone trusts." : {
 
     },
     "Double-tap to cancel" : {
@@ -793,6 +827,9 @@
 
     },
     "Download %@" : {
+
+    },
+    "Download from URL" : {
 
     },
     "Download IPA" : {
@@ -805,9 +842,6 @@
 
     },
     "Download This App?" : {
-
-    },
-    "Download from URL" : {
 
     },
     "Download to Library" : {
@@ -943,22 +977,22 @@
     "Get new releases that include an IPA." : {
 
     },
-    "GitHub Releases" : {
-
-    },
-    "GitHub Repos" : {
-
-    },
     "GitHub didn't respond." : {
 
     },
     "GitHub refused the request (HTTP %lld)." : {
 
     },
-    "GitHub returned HTTP %lld." : {
+    "GitHub Releases" : {
+
+    },
+    "GitHub Repos" : {
 
     },
     "GitHub returned an empty response." : {
+
+    },
+    "GitHub returned HTTP %lld." : {
 
     },
     "GitHub's hourly limit was reached. Try again after %@." : {
@@ -970,13 +1004,10 @@
     "HTTP %lld" : {
 
     },
-    "Ignore Releases" : {
+    "https://example.com/app.ipa" : {
 
     },
-    "Ignore Releases: hides releases with any of these words in the tag or title." : {
-
-    },
-    "IPA" : {
+    "https://example.com/source.json" : {
 
     },
     "Icon" : {
@@ -988,10 +1019,10 @@
     "If the app is installed, it stays on your iPhone." : {
 
     },
-    "Import Failed" : {
+    "Ignore Releases" : {
 
     },
-    "Import Pairing File" : {
+    "Ignore Releases: hides releases with any of these words in the tag or title." : {
 
     },
     "Import a pairing file first." : {
@@ -1000,7 +1031,13 @@
     "Import an IPA from Files, a URL, or a source." : {
 
     },
+    "Import Failed" : {
+
+    },
     "Import from Files" : {
+
+    },
+    "Import Pairing File" : {
 
     },
     "Imported" : {
@@ -1076,6 +1113,21 @@
 
     },
     "Interface" : {
+
+    },
+    "iOS couldn't install the app" : {
+
+    },
+    "iOS didn't contact the install server, so it was restarted. Try again. If it keeps failing, check Settings → General → About → Certificate Trust Settings." : {
+
+    },
+    "iOS didn't download the app. If you tapped Install, check the Home Screen for an error, then try again with Signet open." : {
+
+    },
+    "iOS refused to open the install link." : {
+
+    },
+    "IPA" : {
 
     },
     "Its progress will be lost." : {
@@ -1177,13 +1229,13 @@
     "Needed to restore. It can't be recovered." : {
 
     },
-    "New Rule" : {
-
-    },
     "New name" : {
 
     },
     "New releases are added to your library automatically." : {
+
+    },
+    "New Rule" : {
 
     },
     "News" : {
@@ -1198,13 +1250,10 @@
     "No Apps" : {
 
     },
-    "No Certificates" : {
-
-    },
-    "No Sources" : {
-
-    },
     "No certificate in p12." : {
+
+    },
+    "No Certificates" : {
 
     },
     "No install certificate yet." : {
@@ -1222,13 +1271,16 @@
     "No releases with an IPA" : {
 
     },
+    "No Sources" : {
+
+    },
     "None" : {
 
     },
-    "Not Checked" : {
+    "Not a valid AltStore-style source." : {
 
     },
-    "Not a valid AltStore-style source." : {
+    "Not Checked" : {
 
     },
     "Not connected" : {
@@ -1286,7 +1338,7 @@
     "Original" : {
 
     },
-    "PPQ Check" : {
+    "owner/repo or github.com link" : {
 
     },
     "Packaging IPA…" : {
@@ -1317,6 +1369,9 @@
 
     },
     "Permissions" : {
+
+    },
+    "PPQ Check" : {
 
     },
     "Preparing the app…" : {
@@ -1376,13 +1431,13 @@
     "Removing %lld load command(s)…" : {
 
     },
-    "Removing Watch app…" : {
-
-    },
     "Removing a framework the app uses makes it crash when it opens." : {
 
     },
     "Removing app extensions…" : {
+
+    },
+    "Removing Watch app…" : {
 
     },
     "Rename Rules" : {
@@ -1466,13 +1521,13 @@
     "Server Setup" : {
 
     },
+    "Set a passcode on this iPhone first." : {
+
+    },
     "Set Up" : {
 
     },
     "Set Up Needed" : {
-
-    },
-    "Set a passcode on this iPhone first." : {
 
     },
     "Setting up the sandbox…" : {
@@ -1499,13 +1554,10 @@
     "Signed" : {
 
     },
-    "Signed With" : {
-
-    },
     "Signed before" : {
 
     },
-    "Signet Update" : {
+    "Signed With" : {
 
     },
     "Signet can install apps." : {
@@ -1523,6 +1575,9 @@
     "Signet is closing so iOS can finish. Reopen it in a few seconds." : {
 
     },
+    "Signet Update" : {
+
+    },
     "Signet updated to %@." : {
 
     },
@@ -1532,13 +1587,13 @@
     "Signing" : {
 
     },
+    "Signing by zsign (MIT). Only use certificates and apps you're allowed to." : {
+
+    },
     "Signing Defaults" : {
 
     },
     "Signing Failed" : {
-
-    },
-    "Signing by zsign (MIT). Only use certificates and apps you're allowed to." : {
 
     },
     "Signing failed. Check that Apple issued the certificate and that it isn't revoked." : {
@@ -1613,10 +1668,10 @@
     "That doesn't look like a provisioning profile." : {
 
     },
-    "That isn't a Signet backup." : {
+    "That isn't a pairing file. Export PairingFile_RemoteRP.plist from iloader." : {
 
     },
-    "That isn't a pairing file. Export PairingFile_RemoteRP.plist from iloader." : {
+    "That isn't a Signet backup." : {
 
     },
     "That isn't a web link." : {
@@ -1626,9 +1681,6 @@
 
     },
     "That's an older lockdown pairing file, which current iOS rejects. Export PairingFile_RemoteRP.plist from iloader instead." : {
-
-    },
-    "The App's Own Icons" : {
 
     },
     "The app already has a different %@. Remove it in signing options, or rename the tweak." : {
@@ -1652,7 +1704,13 @@
     "The app record points outside its Payload directory." : {
 
     },
+    "The App's Own Icons" : {
+
+    },
     "The archive contains a duplicate or unwritable file." : {
+
+    },
+    "The archive contains a path that's too long." : {
 
     },
     "The archive contains an oversized symbolic link." : {
@@ -1731,9 +1789,6 @@
     "Their files are missing or damaged, so they were left out of the backup: %@." : {
 
     },
-    "This IPA has a link pointing outside the app (%@), so it wasn't imported." : {
-
-    },
     "This app was %@ with this bundle ID" : {
 
     },
@@ -1761,6 +1816,9 @@
           }
         }
       }
+    },
+    "This IPA has a link pointing outside the app (%@), so it wasn't imported." : {
+
     },
     "This iPhone didn't answer within %lld seconds" : {
 
@@ -1807,9 +1865,6 @@
     "Type" : {
 
     },
-    "URL Schemes" : {
-
-    },
     "Unchanged" : {
 
     },
@@ -1843,10 +1898,13 @@
     "Updating Signet" : {
 
     },
-    "Use My Defaults Instead" : {
+    "URL Schemes" : {
 
     },
     "Use an Entitlements File" : {
+
+    },
+    "Use My Defaults Instead" : {
 
     },
     "Use the Install Server Instead" : {
@@ -1871,9 +1929,6 @@
 
     },
     "Using version %@'s settings, so this installs over it." : {
-
-    },
-    "VPN Address" : {
 
     },
     "Valid" : {
@@ -1902,6 +1957,9 @@
 
     },
     "View on GitHub" : {
+
+    },
+    "VPN Address" : {
 
     },
     "Watch App" : {
@@ -1938,39 +1996,6 @@
 
     },
     "Zip a .framework in Files before adding it. ElleKit is added when needed." : {
-
-    },
-    "and101" : {
-
-    },
-    "com.example.app" : {
-
-    },
-    "com.me.app" : {
-
-    },
-    "https://example.com/app.ipa" : {
-
-    },
-    "https://example.com/source.json" : {
-
-    },
-    "iOS couldn't install the app" : {
-
-    },
-    "iOS didn't contact the install server, so it was restarted. Try again. If it keeps failing, check Settings → General → About → Certificate Trust Settings." : {
-
-    },
-    "iOS didn't download the app. If you tapped Install, check the Home Screen for an error, then try again with Signet open." : {
-
-    },
-    "iOS refused to open the install link." : {
-
-    },
-    "owner/repo or github.com link" : {
-
-    },
-    "→ %@" : {
 
     }
   },

@@ -35,7 +35,7 @@ Switching to a certificate with a different bundle ID makes iOS treat Signet as 
 - **Certificates.** In Settings, import `.p12` and provisioning profile pairs. See expiry, devices and entitlements, and check
   for revocation. Passwords stay in the keychain. Send a certificate to LiveContainer.
 - **Library.** Import IPAs from Files, other apps, a URL, a source or a GitHub release. Updates from your sources
-  and GitHub repos appear at the top. Select several apps to delete them.
+  and GitHub repos appear at the top. Pause and resume downloads. Select several apps to delete them.
 - **Signing.** Change the name (in every language), bundle ID, version, minimum iOS and icon, including the app's
   own alternate icons. Remove device limits, URL schemes, the Watch app or individual extensions and frameworks.
   Turn on file sharing, ProMotion or Game Mode, force light or dark mode, and choose Liquid Glass or the classic
@@ -51,7 +51,7 @@ Switching to a certificate with a different bundle ID makes iOS treat Signet as 
 - **Sources.** Browse AltStore sources, with news, featured apps and screenshots. Signet's own source is
   added by default, so its updates appear in the Library.
 - **GitHub releases.** Track a repo to see new IPAs, download them automatically, and set a bundle ID and
-  certificate for its apps.
+  certificate for its apps. Pick an IPA by words in its name, and ignore releases you don't want.
 - **Backup.** Save certificates, sources, repos and settings to one file. Certificate passwords are encrypted with
   a backup password.
 - **HTTPS by default.** Sources and downloads use HTTPS unless you turn on **Settings → Allow HTTP**.
