@@ -11,6 +11,11 @@ enum DownloadPolicy {
             && url.user == nil && url.password == nil
     }
 
+    static func allowsResume(original: URL?, current: URL?, http: Bool = httpAllowed) -> Bool {
+        guard let original, let current else { return false }
+        return allows(original, http: http) && allows(current, http: http)
+    }
+
     /// The URL to fetch. Saved http links are kept as they are, so turning on Allow HTTP restores them;
     /// with it off they're tried over https instead.
     static func resolved(_ url: URL, http: Bool = httpAllowed) -> URL {

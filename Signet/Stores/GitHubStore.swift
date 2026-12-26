@@ -45,10 +45,10 @@ final class GitHubStore {
             .filter { seen.insert(GitHub.assetKey($0)).inserted }
     }
 
-    /// Whether an asset is in the library or downloading.
+    /// Keep the update visible while its download is in progress.
     func isInLibrary(_ asset: GitHubAsset, library: LibraryStore) -> Bool {
         let url = asset.browserDownloadUrl
-        return library.apps.contains { $0.sourceURL == url.absoluteString } || library.downloads.contains { $0.url == url }
+        return library.apps.contains { $0.sourceURL == url.absoluteString }
     }
 
     func status(of repo: TrackedRepo, in library: LibraryStore) -> GitHub.UpdateState {
@@ -159,7 +159,6 @@ final class GitHubStore {
 
     func download(_ asset: GitHubAsset, from release: GitHubRelease, of repo: TrackedRepo, library: LibraryStore,
                   onImported: ((LibraryApp) -> Void)? = nil) {
-        guard !library.downloads.contains(where: { $0.url == asset.browserDownloadUrl }) else { return }
         let repoID = repo.id
         library.download(from: asset.browserDownloadUrl, name: "\(repo.name) \(release.tagName)",
                          onImported: { [weak self] app in

@@ -88,15 +88,8 @@
     "%@ isn't an entitlements file. It should be a plist dictionary." : {
 
     },
-    "%@ of %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ of %2$@"
-          }
-        }
-      }
+    "%@ left" : {
+
     },
     "%@ points its executable outside itself (\"%@\"), so it can't be signed safely." : {
       "localizations" : {
@@ -137,6 +130,26 @@
         }
       }
     },
+    "%@ · %@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ of %3$@"
+          }
+        }
+      }
+    },
+    "%@ · %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ · %3$@"
+          }
+        }
+      }
+    },
     "%@ · Expires %@" : {
       "localizations" : {
         "en" : {
@@ -166,7 +179,30 @@
     "%@'s password is missing. Re-add the certificate and try again." : {
 
     },
+    "%@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%@, %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@, %3$@"
+          }
+        }
+      }
+    },
     "%@. The pairing file may have expired after an iOS update or reset. Make a new one with iloader." : {
+
+    },
+    "%@/s" : {
 
     },
     "%lld" : {
@@ -373,6 +409,9 @@
 
     },
     "Cancel Download" : {
+
+    },
+    "Cancel download of %@" : {
 
     },
     "Cancelled: %@" : {
@@ -771,10 +810,10 @@
     "Download to Library" : {
 
     },
-    "Downloading, %lld percent" : {
+    "Downloading…" : {
 
     },
-    "Downloading…" : {
+    "Downloading… %@" : {
 
     },
     "Downloads" : {
@@ -889,6 +928,9 @@
     "Get" : {
 
     },
+    "Get %@" : {
+
+    },
     "Get iloader" : {
 
     },
@@ -950,9 +992,6 @@
 
     },
     "Imported" : {
-
-    },
-    "Importing" : {
 
     },
     "Importing…" : {
@@ -1241,6 +1280,18 @@
     "Patching Info.plist…" : {
 
     },
+    "Pause %@" : {
+
+    },
+    "Paused" : {
+
+    },
+    "Paused · %@" : {
+
+    },
+    "Paused · Restarts on resume" : {
+
+    },
     "Permissions" : {
 
     },
@@ -1344,6 +1395,9 @@
 
     },
     "Restore from Backup…" : {
+
+    },
+    "Resume %@" : {
 
     },
     "Review" : {
@@ -1491,6 +1545,9 @@
 
     },
     "Sources require an HTTPS URL." : {
+
+    },
+    "Starting…" : {
 
     },
     "Status" : {
@@ -1739,6 +1796,9 @@
 
     },
     "Update" : {
+
+    },
+    "Update %@" : {
 
     },
     "Update Signet" : {

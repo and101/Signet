@@ -8,6 +8,7 @@ struct LibraryView: View {
     @Environment(GitHubStore.self) private var github
     @Environment(CertificateStore.self) private var certificates
     @Environment(Router.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var path = NavigationPath()
     @State private var selection = Set<UUID>()
     @State private var editMode = EditMode.inactive
@@ -28,6 +29,9 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            let updates = sources.updates(for: library, github: github)
+            let repoUpdates = github.updates(in: library)
+            let transition: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.28)
             List(selection: $selection) {
                 if search.isEmpty, let cert = certificates.defaultCertificate, let problem = cert.problem {
                     Section {
@@ -47,8 +51,6 @@ struct LibraryView: View {
                     .selectionDisabled()
                 }
 
-                let updates = sources.updates(for: library, github: github)
-                let repoUpdates = github.updates(in: library)
                 if !updates.isEmpty || !repoUpdates.isEmpty, search.isEmpty {
                     Section {
                         ForEach(updates) { update in
@@ -69,13 +71,16 @@ struct LibraryView: View {
                 if !library.downloads.isEmpty {
                     Section("Downloads") {
                         ForEach(library.downloads) { download in
-                            if download.isImporting {
-                                DownloadRow(download: download).selectionDisabled()
-                            } else {
-                                DownloadRow(download: download)
-                                    .selectionDisabled()
-                                    .swipeToDelete("Cancel", systemImage: "xmark") { downloadToCancel = download }
-                            }
+                            DownloadProgressRow(download: download, showName: true)
+                                .selectionDisabled()
+                                .swipeActions {
+                                    if download.canCancel {
+                                        Button { downloadToCancel = download } label: {
+                                            Label("Cancel", systemImage: "xmark")
+                                        }
+                                        .tint(.red)
+                                    }
+                                }
                         }
                     }
                 }
@@ -109,6 +114,9 @@ struct LibraryView: View {
                     }
                 }
             }
+            .animation(transition, value: library.downloads.map(\.id))
+            .animation(transition, value: updates.map(\.id))
+            .animation(transition, value: repoUpdates.map(\.id))
             .overlay {
                 if hasNoApps {
                     ContentUnavailableView {
@@ -248,16 +256,9 @@ private struct UpdateRow: View {
                     .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            if let download = library.download(for: update.downloadURL) {
-                DownloadRing(download: download).frame(minWidth: 56)
-            } else {
-                Button("Update") {
-                    library.download(from: update.downloadURL, name: "\(update.name) \(update.remoteVersion)",
-                                     origin: update.origin, onImported: onImported)
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .font(.subheadline.bold())
+            DownloadButton(title: "Update", label: "Update \(update.name)", url: update.downloadURL) {
+                library.download(from: update.downloadURL, name: "\(update.name) \(update.remoteVersion)",
+                                 origin: update.origin, onImported: onImported)
             }
         }
     }
@@ -282,16 +283,9 @@ private struct GitHubUpdateRow: View {
                 Text(versions).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            if let download = library.download(for: update.asset.browserDownloadUrl) {
-                DownloadRing(download: download).frame(minWidth: 56)
-            } else {
-                Button("Update") {
-                    github.download(update.asset, from: update.release, of: update.repo, library: library,
-                                    onImported: onImported)
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .font(.subheadline.bold())
+            DownloadButton(title: "Update", label: "Update \(update.name)", url: update.asset.browserDownloadUrl) {
+                github.download(update.asset, from: update.release, of: update.repo, library: library,
+                                onImported: onImported)
             }
         }
     }
@@ -300,20 +294,5 @@ private struct GitHubUpdateRow: View {
         let remote = update.release.tagName
         guard let local = update.local?.version else { return "\(remote) · \(update.repo.fullName)" }
         return "\(local) → \(remote) · \(update.repo.fullName)"
-    }
-}
-
-private struct DownloadRow: View {
-    let download: LibraryStore.Download
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(download.name).lineLimit(1)
-            ProgressView(value: download.progress)
-            Text(download.expected > 0 && !download.isImporting
-                 ? "\(download.received.formattedBytes) of \(download.expected.formattedBytes)"
-                 : download.status)
-                .font(.footnote).foregroundStyle(.secondary)
-        }
     }
 }

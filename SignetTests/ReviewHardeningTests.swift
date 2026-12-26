@@ -535,17 +535,108 @@ final class ReviewHardeningTests: XCTestCase {
     }
 
     @MainActor
+    func testDownloadProgressUsesBytesOnlyWhileDownloading() {
+        let download = LibraryStore.Download(url: URL(string: "https://example.com/app.ipa")!, name: "App")
+        download.update(received: 0, expected: 100)
+        XCTAssertEqual(download.phase, .starting)
+        XCTAssertNil(download.progress)
+        download.update(received: 20, expected: -1)
+        XCTAssertEqual(download.phase, .downloading)
+        XCTAssertEqual(download.received, 20)
+        XCTAssertNil(download.progress)
+        download.update(received: 35, expected: 100)
+        XCTAssertEqual(download.progress, 0.35)
+        download.update(received: 110, expected: 100)
+        XCTAssertEqual(download.progress, 1)
+        download.phase = .importing
+        download.update(received: 50, expected: 100)
+        XCTAssertEqual(download.phase, .importing)
+        XCTAssertNil(download.progress)
+    }
+
+    @MainActor
+    func testDuplicateAndLateCompletionAfterCancel() async throws {
+        let library = LibraryStore()
+        let url = URL(string: "https://127.0.0.1:9/app.ipa")!
+        var failures = 0
+        library.download(from: url, onImported: { _ in XCTFail() }, onFailed: { failures += 1 })
+        let first = try XCTUnwrap(library.download(for: url))
+        library.download(from: url)
+        XCTAssertEqual(library.downloads.count, 1)
+        library.cancel(first)
+        library.cancel(first)
+        XCTAssertEqual(failures, 1)
+        XCTAssertNil(library.download(for: url))
+
+        let retry = LibraryStore.Download(url: url, name: "Retry")
+        library.downloads.append(retry)
+        await library.finish(first, attempt: first.attempt, file: nil, status: 500, error: nil)
+        XCTAssertTrue(library.download(for: url) === retry)
+        XCTAssertNil(library.lastError)
+        library.cancel(retry)
+    }
+
+    @MainActor
+    func testFailedImportClearsDownloadWithoutConfirmation() async throws {
+        let library = LibraryStore()
+        let url = URL(string: "https://example.com/app.ipa")!
+        let download = LibraryStore.Download(url: url, name: "App")
+        library.downloads.append(download)
+        library.downloadFeedback = { XCTFail("Unexpected feedback") }
+        var failed = false
+        download.onFailed = { failed = true }
+        download.onImported = { _ in XCTFail() }
+        let file = Paths.temp.appendingPathComponent(UUID().uuidString)
+        try Data("invalid".utf8).write(to: file)
+        await library.finish(download, attempt: download.attempt, file: file, status: 200, error: nil)
+        XCTAssertTrue(failed)
+        XCTAssertNotNil(library.lastError)
+        XCTAssertNil(library.download(for: url))
+        XCTAssertNotEqual(download.phase, .done)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @MainActor
+    func testImportConfirmsBrieflyWithoutDelayingCallback() async throws {
+        let folder = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
+        let fixture = folder.appendingPathComponent("Fixture.ipa")
+        guard FileManager.default.fileExists(atPath: fixture.path) else { throw XCTSkip("Missing Fixture.ipa") }
+        let file = Paths.temp.appendingPathComponent(UUID().uuidString + ".ipa")
+        try FileManager.default.copyItem(at: fixture, to: file)
+        let library = LibraryStore()
+        let url = URL(string: "https://example.com/app.ipa")!
+        let download = LibraryStore.Download(url: url, name: "App")
+        library.downloads.append(download)
+        var feedback = 0
+        library.downloadFeedback = { feedback += 1 }
+        var imported: LibraryApp?
+        download.onImported = { imported = $0 }
+        download.onFailed = { XCTFail() }
+        await library.finish(download, attempt: download.attempt, file: file, status: 200, error: nil)
+        let app = try XCTUnwrap(imported)
+        defer { library.delete(app.id) }
+        XCTAssertEqual(app.sourceURL, url.absoluteString)
+        XCTAssertEqual(download.phase, .done)
+        XCTAssertEqual(feedback, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        library.cancel(download)
+        XCTAssertTrue(library.download(for: url) === download)
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertNil(library.download(for: url))
+    }
+
+    @MainActor
     func testImportingDownloadsCantBeCancelled() throws {
         let library = LibraryStore()
         let download = LibraryStore.Download(url: try XCTUnwrap(URL(string: "https://example.com/app.ipa")), name: "App")
         var failed = false
         download.onFailed = { failed = true }
         library.downloads.append(download)
-        download.isImporting = true
+        download.phase = .importing
         library.cancel(download)
         XCTAssertFalse(failed)
         XCTAssertEqual(library.downloads.count, 1)
-        download.isImporting = false
+        download.phase = .downloading
         library.cancel(download)
         XCTAssertTrue(failed)
         XCTAssertTrue(library.downloads.isEmpty)

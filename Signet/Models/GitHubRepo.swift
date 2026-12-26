@@ -179,7 +179,7 @@ enum GitHub {
     /// - Parameters:
     ///   - latest: download URL of the newest matching IPA.
     ///   - lastDownloaded: the repo's last downloaded IPA.
-    ///   - inLibrary: whether the newest IPA is in the library or downloading.
+    ///   - inLibrary: whether the newest IPA is in the library.
     ///   - hasOlderInLibrary: whether any app from this repo is in the library.
     static func updateState(latest: URL?, lastDownloaded: URL?, inLibrary: Bool, hasOlderInLibrary: Bool) -> UpdateState {
         guard let latest else { return .noIPA }

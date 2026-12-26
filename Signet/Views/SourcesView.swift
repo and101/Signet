@@ -369,20 +369,12 @@ struct GetButton: View {
     @Environment(LibraryStore.self) private var library
 
     var body: some View {
-        if let url = app.latestDownloadURL, let download = library.download(for: url) {
-            DownloadRing(download: download)
-                .frame(minWidth: 56)
-        } else {
-            Button("Get") {
-                if let url = app.latestDownloadURL {
-                    library.download(from: url, name: "\(app.displayName) \(app.latestLabel ?? "")",
-                                     origin: source.map { SourceOrigin(sourceID: $0.id, app: app, build: app.currentBuild) })
-                }
+        let url = app.latestDownloadURL
+        DownloadButton(title: "Get", label: "Get \(app.displayName)", url: url) {
+            if let url {
+                library.download(from: url, name: "\(app.displayName) \(app.latestLabel ?? "")",
+                                 origin: source.map { SourceOrigin(sourceID: $0.id, app: app, build: app.currentBuild) })
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .font(.subheadline.bold())
-            .disabled(app.latestDownloadURL == nil)
         }
     }
 }
@@ -576,16 +568,17 @@ private struct VersionRow: View {
                 }
             }
             Spacer()
-            if let url = version.downloadURL, let download = library.download(for: url) {
-                DownloadRing(download: download)
-            } else if let url = version.downloadURL {
-                Button {
-                    library.download(from: url, name: "\(app.displayName) \(version.label ?? "")",
-                                     origin: source.map { SourceOrigin(sourceID: $0.id, app: app, build: version) })
-                } label: {
-                    Label("Download", systemImage: "arrow.down.circle").labelStyle(.iconOnly)
+            if let url = version.downloadURL {
+                DownloadControl(download: library.download(for: url)) {
+                    Button {
+                        library.download(from: url, name: "\(app.displayName) \(version.label ?? "")",
+                                         origin: source.map { SourceOrigin(sourceID: $0.id, app: app, build: version) })
+                    } label: {
+                        Label("Download", systemImage: "arrow.down.circle").labelStyle(.iconOnly)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
             }
         }
     }

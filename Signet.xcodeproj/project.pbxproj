@@ -77,6 +77,7 @@
 		CD8503746CE03A0849D087D5 /* MachO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B8B5F747D0B8B6E798D4D55 /* MachO.swift */; };
 		CE685895FDDAEA318A3E288F /* DefaultSourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DD6FC2629BC2BB91240F4DD /* DefaultSourceTests.swift */; };
 		CE95A33BE2C3EBD0C10700C5 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E2A731FD2F3B7AC211895D2 /* Backup.swift */; };
+		D169A69EB04AB378116149C2 /* DownloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB4A7F157DCC6A2E6F683685 /* DownloadTests.swift */; };
 		D4F6B6549AC254D3E2ED5BF0 /* LinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 344EFBEA21360EC15A80F0B5 /* LinkTests.swift */; };
 		D6CCF27229FD643A370400BC /* FolderListing.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D337C57D749D0E85DBAB14 /* FolderListing.swift */; };
 		D9AEF20F4AB85CCEDCF6D531 /* KeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C088398ADED1B1F16E510D6 /* KeepAlive.swift */; };
@@ -184,6 +185,7 @@
 		CEA7DD5D112B523E319FC0FA /* TweakInjector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TweakInjector.swift; sourceTree = "<group>"; };
 		D092F621527D945843BE829A /* DirectInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectInstaller.swift; sourceTree = "<group>"; };
 		DAF5608369595D271FEB3CA5 /* GitHubReleasesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubReleasesTests.swift; sourceTree = "<group>"; };
+		DB4A7F157DCC6A2E6F683685 /* DownloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadTests.swift; sourceTree = "<group>"; };
 		DC8A76F85DE0CC08F85782C0 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DD6D66A4C5B73D80D6F0813C /* ReviewHardeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewHardeningTests.swift; sourceTree = "<group>"; };
 		E14DE164067464A1DE9F951C /* InstallProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallProgress.swift; sourceTree = "<group>"; };
@@ -290,6 +292,7 @@
 				A6DDCE4E692EB06F76006F4B /* CertificateSharingTests.swift */,
 				9DD6FC2629BC2BB91240F4DD /* DefaultSourceTests.swift */,
 				A948BF8525EE414FBE9D516B /* DirectInstallTests.swift */,
+				DB4A7F157DCC6A2E6F683685 /* DownloadTests.swift */,
 				B3828F398572870E570106D1 /* Fixtures */,
 				DAF5608369595D271FEB3CA5 /* GitHubReleasesTests.swift */,
 				29254E315EEA01BE75DFE853 /* HardeningTests.swift */,
@@ -584,6 +587,7 @@
 				23741567B9F18568C9A90472 /* CertificateSharingTests.swift in Sources */,
 				CE685895FDDAEA318A3E288F /* DefaultSourceTests.swift in Sources */,
 				48ED82C15208FC428CA4598C /* DirectInstallTests.swift in Sources */,
+				D169A69EB04AB378116149C2 /* DownloadTests.swift in Sources */,
 				88743095CECCDC313C13D595 /* GitHubReleasesTests.swift in Sources */,
 				B656218500E43C8D68172189 /* HardeningTests.swift in Sources */,
 				A0B0041FD82F766761BE0FBE /* IPAWriterTests.swift in Sources */,

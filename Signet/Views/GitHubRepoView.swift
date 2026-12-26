@@ -103,17 +103,34 @@ struct GitHubRepoView: View {
                     }
                     LabeledText("Size", latest.asset.size.formattedBytes)
                     LabeledText("File", latest.asset.name)
-                    if let download = library.download(for: latest.asset.browserDownloadUrl) {
-                        DownloadProgressRow(download: download)
-                    } else if inLibrary {
-                        Label("In Library", systemImage: "checkmark.circle.fill")
+                    let download = library.download(for: latest.asset.browserDownloadUrl)
+                    ZStack(alignment: .leading) {
+                        Text("Download to Library").hidden()
+                        if let download {
+                            DownloadProgressRow(download: download)
+                        } else if inLibrary {
+                            HStack {
+                                Text("In Library")
+                                Spacer()
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.title2)
+                                    .frame(width: 44, height: 44)
+                                    .accessibilityHidden(true)
+                            }
                             .foregroundStyle(.secondary)
-                            .symbolRenderingMode(.hierarchical)
-                    } else {
-                        Button("Download to Library") {
-                            github.download(latest.asset, from: latest.release, of: repo, library: library)
+                        } else {
+                            Button {
+                                github.download(latest.asset, from: latest.release, of: repo, library: library)
+                            } label: {
+                                Text("Download to Library")
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
                         }
                     }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .animation(.easeInOut(duration: 0.2), value: download?.id)
                 } else if let error = github.errors[repo.id] {
                     Text(error).foregroundStyle(.red)
                 } else if github.loading.contains(repo.id) {
@@ -255,23 +272,26 @@ private struct ReleaseRow: View {
             }
             Spacer()
             let assets = release.ipaAssets
-            if let download = assets.lazy.compactMap({ library.download(for: $0.browserDownloadUrl) }).first {
-                DownloadRing(download: download)
-            } else if assets.count == 1, let asset = assets.first {
-                Button { github.download(asset, from: release, of: repo, library: library) } label: {
-                    Label("Download \(asset.name)", systemImage: "arrow.down.circle").labelStyle(.iconOnly)
-                }
-                .buttonStyle(.borderless)
-            } else {
-                Menu {
-                    ForEach(assets) { asset in
-                        Button { github.download(asset, from: release, of: repo, library: library) } label: {
-                            Text(asset.name)
-                            Text(asset.size.formattedBytes)
-                        }
+            let download = assets.lazy.compactMap { library.download(for: $0.browserDownloadUrl) }.first
+            DownloadControl(download: download) {
+                if assets.count == 1, let asset = assets.first {
+                    Button { github.download(asset, from: release, of: repo, library: library) } label: {
+                        Label("Download \(asset.name)", systemImage: "arrow.down.circle").labelStyle(.iconOnly)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                } label: {
-                    Label("Download", systemImage: "arrow.down.circle").labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                } else {
+                    Menu {
+                        ForEach(assets) { asset in
+                            Button { github.download(asset, from: release, of: repo, library: library) } label: {
+                                Text(asset.name)
+                                Text(asset.size.formattedBytes)
+                            }
+                        }
+                    } label: {
+                        Label("Download", systemImage: "arrow.down.circle").labelStyle(.iconOnly)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
                 }
             }
         }

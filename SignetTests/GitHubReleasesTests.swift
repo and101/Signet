@@ -142,6 +142,18 @@ final class GitHubReleasesTests: XCTestCase {
         XCTAssertEqual(GitHub.updateState(latest: new, lastDownloaded: new, inLibrary: false, hasOlderInLibrary: false), .upToDate)
     }
 
+    @MainActor
+    func testDownloadingAnUpdateDoesNotCountAsImported() throws {
+        let asset = try XCTUnwrap(release("v2", daysAgo: 0, assets: ["App.ipa"]).assets.first)
+        let library = LibraryStore()
+        let github = GitHubStore()
+        let download = LibraryStore.Download(url: asset.browserDownloadUrl, name: asset.name)
+        library.downloads.append(download)
+        XCTAssertFalse(github.isInLibrary(asset, library: library))
+        download.phase = .importing
+        XCTAssertFalse(github.isInLibrary(asset, library: library))
+    }
+
     func testAutoDownloadFetchesEachReleaseOnce() {
         let old = URL(string: "https://github.com/o/r/releases/download/v1/App.ipa")!
         let new = URL(string: "https://github.com/o/r/releases/download/v2/App.ipa")!

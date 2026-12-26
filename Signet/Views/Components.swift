@@ -213,64 +213,244 @@ extension View {
     }
 }
 
-/// App Store-style download progress: a ring that fills as the file arrives, with a stop square to cancel.
-/// Spins while the size is unknown or the IPA is being imported.
-struct DownloadRing: View {
-    let download: LibraryStore.Download
-    @Environment(LibraryStore.self) private var library
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 26
-
-    private var isDeterminate: Bool { download.expected > 0 && download.progress < 1 }
+/// Keep the original button's footprint, including its width at larger text sizes.
+struct DownloadControl<Idle: View>: View {
+    let download: LibraryStore.Download?
+    @ViewBuilder var idle: () -> Idle
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button { library.cancel(download) } label: {
-            ZStack {
-                if isDeterminate {
-                    Circle().stroke(.quaternary, lineWidth: 2.5)
-                    Circle()
-                        .trim(from: 0, to: max(0.02, download.progress))
-                        .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(.linear(duration: 0.2), value: download.progress)
-                    RoundedRectangle(cornerRadius: 2).fill(.tint).frame(width: size * 0.3, height: size * 0.3)
-                } else {
-                    ProgressView()
-                }
+        let transition: AnyTransition = reduceMotion ? .opacity : .scale(scale: 0.65).combined(with: .opacity)
+        ZStack {
+            if let download {
+                idle().hidden()
+                DownloadRing(download: download).transition(transition)
+            } else {
+                idle().transition(transition)
             }
-            .frame(width: size, height: size)
         }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(download.isImporting ? "Importing" : "Downloading, \(Int(download.progress * 100)) percent")
-        .accessibilityHint("Double-tap to cancel")
-        .disabled(download.isImporting)
+        .animation(.easeInOut(duration: 0.2), value: download?.id)
     }
 }
 
-/// A list row showing a download in progress, with a bar, the amount received and a Cancel button.
-struct DownloadProgressRow: View {
-    let download: LibraryStore.Download
+struct DownloadButton: View {
+    let title: LocalizedStringKey
+    let label: LocalizedStringKey
+    let url: URL?
+    let action: () -> Void
     @Environment(LibraryStore.self) private var library
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(download.isImporting ? "Importing…" : "Downloading…")
-                Spacer()
-                if !download.isImporting {
-                    Button("Cancel", role: .cancel) { library.cancel(download) }
-                        .buttonStyle(.borderless)
-                }
+        DownloadControl(download: url.flatMap { library.download(for: $0) }) {
+            Button(action: action) {
+                Text(title)
+                    .font(.subheadline.bold())
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(.quaternary, in: Capsule())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            if download.expected > 0, !download.isImporting {
-                ProgressView(value: download.progress)
-                Text("\(download.received.formattedBytes) of \(download.expected.formattedBytes)")
-                    .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            .buttonStyle(.borderless)
+            .accessibilityLabel(label)
+            .disabled(url == nil)
+        }
+        .fixedSize()
+    }
+}
+
+private extension LibraryStore.Download {
+    var status: Text {
+        switch phase {
+        case .starting: Text("Starting…")
+        case .downloading: Text("Downloading…")
+        case .pausing, .paused: Text("Paused")
+        case .importing: Text("Importing…")
+        case .done: Text("In Library")
+        }
+    }
+
+    var detail: Text {
+        if phase == .paused, resumeData == nil, received > 0 {
+            return Text("Paused · Restarts on resume")
+        }
+        if isPaused, let progress {
+            return Text("Paused · \(progress, format: .percent.precision(.fractionLength(0)))")
+        }
+        guard phase == .downloading else { return status }
+        if let progress {
+            return Text("\(progress, format: .percent.precision(.fractionLength(0))) · \(received.formattedBytes) of \(expected.formattedBytes)")
+        }
+        return Text("Downloading… \(received.formattedBytes)")
+    }
+
+    var speed: String? {
+        guard let bytesPerSecond else { return nil }
+        return String(localized: "\(bytesPerSecond.formattedBytes)/s")
+    }
+
+    var remaining: String? {
+        guard let secondsRemaining else { return nil }
+        let time = Duration.seconds(secondsRemaining).formatted(
+            .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 1)
+        )
+        return String(localized: "\(time) left")
+    }
+
+    var spokenDetail: Text {
+        guard let speed else { return detail }
+        if let remaining { return Text("\(detail), \(speed), \(remaining)") }
+        return Text("\(detail), \(speed)")
+    }
+}
+
+private struct DownloadRing: View {
+    let download: LibraryStore.Download
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 26
+
+    var body: some View {
+        ZStack {
+            if download.canCancel {
+                Button { library.cancel(download) } label: {
+                    ZStack {
+                        Circle().stroke(.quaternary, lineWidth: 2.5)
+                        if let progress = download.progress {
+                            Circle().trim(from: 0, to: progress)
+                                .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .animation(reduceMotion ? nil : .linear(duration: 0.14), value: progress)
+                        } else if download.isPaused {
+                            Circle().stroke(.tint, style: StrokeStyle(lineWidth: 2.5, dash: [4, 4]))
+                        } else {
+                            WaitingArc()
+                        }
+                        RoundedRectangle(cornerRadius: 2).fill(.tint).frame(width: 8, height: 8)
+                    }
+                    .frame(width: diameter, height: diameter)
+                    .overlay(alignment: .bottomTrailing) {
+                        if download.isPaused {
+                            Image(systemName: "pause.circle.fill")
+                                .font(.system(size: 15))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .orange)
+                                .offset(x: 4, y: 4)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Cancel download of \(download.name)")
+                .accessibilityValue(download.spokenDetail)
+                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityHint("Double-tap to cancel")
             } else {
-                ProgressView().frame(maxWidth: .infinity, alignment: .leading)
+                ZStack {
+                    if download.phase == .done {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: diameter + 1))
+                            .foregroundStyle(.green)
+                            .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                    } else {
+                        Circle().stroke(.quaternary, lineWidth: 2.5)
+                        WaitingArc()
+                        Image(systemName: "tray.and.arrow.down.fill")
+                            .font(.system(size: diameter * 0.5))
+                            .foregroundStyle(.tint)
+                    }
+                }
+                .frame(width: diameter, height: diameter)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(download.name))
+                .accessibilityValue(download.status)
             }
         }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .contain)
+        .frame(width: 44, height: 44)
+        .animation(.easeInOut(duration: 0.2), value: download.phase)
+    }
+
+    private var diameter: CGFloat { min(size, 36) }
+}
+
+private struct WaitingArc: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var rotating = false
+
+    var body: some View {
+        if reduceMotion {
+            Circle().stroke(.tint, style: StrokeStyle(lineWidth: 2.5, dash: [4, 4]))
+        } else {
+            Circle().trim(from: 0, to: 0.32)
+                .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(rotating ? 270 : -90))
+                .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: rotating)
+                .onAppear { rotating = true }
+                .onDisappear { rotating = false }
+        }
+    }
+}
+
+/// Library downloads include the name. On the repository page it's already shown above the control.
+struct DownloadProgressRow: View {
+    let download: LibraryStore.Download
+    var showName = false
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                if showName { Text(download.name) }
+                details
+                    .monospacedDigit()
+                    .font(showName ? .footnote : .subheadline)
+                    .foregroundStyle(showName ? .secondary : .primary)
+                    .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: download.phase)
+            }
+            .lineLimit(1)
+            .accessibilityHidden(true)
+            Spacer(minLength: 4)
+            if download.canCancel {
+                Button {
+                    if download.isPaused { library.resume(download) } else { library.pause(download) }
+                } label: {
+                    Image(systemName: download.isPaused ? "play.fill" : "pause.fill")
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: download.isPaused)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(download.isPaused ? "Resume \(download.name)" : "Pause \(download.name)")
+                .disabled(download.phase == .pausing)
+            }
+            DownloadRing(download: download)
+        }
+    }
+
+    private var details: some View {
+        ViewThatFits(in: .horizontal) {
+            if let speed = download.speed {
+                if let progress = download.progress {
+                    let percent = progress.formatted(.percent.precision(.fractionLength(0)))
+                    if let remaining = download.remaining {
+                        Text("\(percent) · \(speed) · \(remaining)")
+                    }
+                    Text("\(percent) · \(speed)")
+                } else {
+                    Text("\(download.received.formattedBytes) · \(speed)")
+                }
+            }
+            download.detail
+            if !download.isPaused, let progress = download.progress {
+                Text(progress, format: .percent.precision(.fractionLength(0)))
+            } else {
+                download.status
+            }
+        }
     }
 }
 

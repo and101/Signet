@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Zsign
 import Observation
 
@@ -133,48 +134,115 @@ final class LibraryStore {
 
     // MARK: - Downloads
 
+    @ObservationIgnored var downloadFeedback: () -> Void = {
+        if UIApplication.shared.applicationState == .active {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+    }
+
     @MainActor @Observable
     final class Download: Identifiable {
+        enum Phase { case starting, downloading, pausing, paused, importing, done }
+
         let id = UUID()
         let url: URL
-        var name: String
-        var progress: Double = 0
-        var received: Int64 = 0
-        var expected: Int64 = 0
-        var status = "Downloading…"
+        let name: String
+        var phase = Phase.starting
+        private(set) var received: Int64 = 0
+        private(set) var expected: Int64 = 0
+        private(set) var bytesPerSecond: Int64?
+        private(set) var secondsRemaining: Int?
+
+        var isPaused: Bool { phase == .pausing || phase == .paused }
+        var canPause: Bool { phase == .starting || phase == .downloading }
+        var canCancel: Bool { canPause || isPaused }
+        var progress: Double? {
+            guard canCancel, expected > 0 else { return nil }
+            return min(1, Double(received) / Double(expected))
+        }
+
+        @ObservationIgnored private var sample: (time: TimeInterval, bytes: Int64)?
+        @ObservationIgnored private var lastByteTime: TimeInterval = 0
         @ObservationIgnored var task: URLSessionDownloadTask?
-        @ObservationIgnored var observation: NSKeyValueObservation?
+        @ObservationIgnored var attempt = UUID()
+        @ObservationIgnored var resumeData: Data?
         /// Called once the IPA is imported into the library. Not called if the download or import fails.
         @ObservationIgnored var onImported: ((LibraryApp) -> Void)?
         @ObservationIgnored var origin: SourceOrigin?
         /// Called if the download fails, is cancelled, or its IPA can't be imported.
         @ObservationIgnored var onFailed: (() -> Void)?
-        var isImporting = false
 
         init(url: URL, name: String) {
             self.url = url
             self.name = name
+        }
+
+        func resetRate() {
+            sample = nil
+            bytesPerSecond = nil
+            secondsRemaining = nil
+        }
+
+        func begin(resuming: Bool) {
+            attempt = UUID()
+            phase = .starting
+            resetRate()
+            if !resuming {
+                received = 0
+                expected = 0
+            }
+        }
+
+        func update(received: Int64, expected: Int64, now: TimeInterval = CACurrentMediaTime()) {
+            guard canPause, received > 0 else { return }
+            if phase == .starting { phase = .downloading }
+            if sample != nil, received < self.received || now - lastByteTime >= 2.5 { resetRate() }
+            guard received != self.received else { return }
+            lastByteTime = now
+            self.received = received
+            self.expected = expected
+
+            // Start at the first byte count of this attempt, which can include a saved partial file.
+            guard let sample else {
+                self.sample = (now, received)
+                return
+            }
+            let elapsed = now - sample.time
+            guard elapsed >= 1 else { return }
+            self.sample = (now, received)
+            let rate = Double(received - sample.bytes) / elapsed
+            let smoothed = bytesPerSecond.map { Double($0) * 0.7 + rate * 0.3 } ?? rate
+            bytesPerSecond = Int64(exactly: max(1, smoothed.rounded()))
+            secondsRemaining = expected > received ? Int(exactly: ceil(Double(expected - received) / max(1, smoothed))) : nil
         }
     }
 
     /// Pass `origin` for a download from a source, so its updates can be matched to the right app and build.
     func download(from url: URL, name: String? = nil, origin: SourceOrigin? = nil,
                   onImported: ((LibraryApp) -> Void)? = nil, onFailed: (() -> Void)? = nil) {
-        // Sources may list http links; they're fetched over https unless Allow HTTP is on. The download keeps the
-        // published link, which the Get buttons and update matching look it up by.
-        let request = DownloadPolicy.resolved(url)
-        guard DownloadPolicy.allows(request) else {
-            lastError = "App downloads require an HTTPS URL."
-            onFailed?()
-            return
-        }
+        guard download(for: url) == nil else { return }
         let download = Download(url: url, name: name ?? url.lastPathComponent)
         download.origin = origin
         download.onImported = onImported
         download.onFailed = onFailed
         downloads.append(download)
+        start(download)
+    }
 
-        let task = DownloadPolicy.session.downloadTask(with: request) { [weak self] location, response, error in
+    private func start(_ download: Download, fresh: Bool = false) {
+        // Keep the published URL for matching. Resolve it again if Allow HTTP changed during a pause.
+        let url = DownloadPolicy.resolved(download.url)
+        guard DownloadPolicy.allows(url) else {
+            lastError = "App downloads require an HTTPS URL."
+            cancel(download)
+            return
+        }
+        let data = download.resumeData
+        download.resumeData = nil
+        let resuming = data != nil
+        download.begin(resuming: resuming)
+        let attempt = download.attempt
+        let completion: @Sendable (URL?, URLResponse?, Error?) -> Void = { [weak self, weak download] location, response, error in
             // Move the file before this callback returns; URLSession deletes it afterwards.
             var saved: URL?
             if let location {
@@ -182,44 +250,130 @@ final class LibraryStore {
                 try? FileManager.default.moveItem(at: location, to: destination)
                 saved = destination
             }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-            Task { @MainActor in
-                await self?.finish(download, file: saved, status: status, error: error)
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 200
+            if let failure = error as? URLError, failure.code != .cancelled {
+                Self.discard(failure.userInfo[NSURLSessionDownloadTaskResumeData] as? Data)
             }
+            let complete = !resuming || Self.completeResume(file: saved, response: http)
+            Task { @MainActor in
+                guard let self, let download else {
+                    if let saved { try? FileManager.default.removeItem(at: saved) }
+                    return
+                }
+                await self.finish(download, attempt: attempt, file: saved, status: status, error: error,
+                                  resuming: resuming, complete: complete)
+            }
+        }
+        let task: URLSessionDownloadTask
+        if let data {
+            task = DownloadPolicy.session.downloadTask(withResumeData: data, completionHandler: completion)
+            // A resumed request can go straight to the last redirect, bypassing the redirect delegate.
+            guard DownloadPolicy.allowsResume(original: task.originalRequest?.url, current: task.currentRequest?.url) else {
+                task.cancel()
+                start(download, fresh: true)
+                return
+            }
+        } else {
+            var request = URLRequest(url: url)
+            if fresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
+            task = DownloadPolicy.session.downloadTask(with: request, completionHandler: completion)
         }
         download.task = task
-        download.observation = task.progress.observe(\.fractionCompleted) { progress, _ in
-            Task { @MainActor in
-                download.progress = progress.fractionCompleted
-                download.received = task.countOfBytesReceived
-                download.expected = task.countOfBytesExpectedToReceive
+        task.resume()
+
+        // Sample bytes at a steady rate, even when there's no Content-Length and the fraction never changes.
+        Task {
+            while download.task === task, task.state == .running, download.canPause {
+                download.update(received: task.countOfBytesReceived, expected: task.countOfBytesExpectedToReceive)
+                try? await Task.sleep(for: .milliseconds(120))
             }
         }
-        task.resume()
     }
 
-    /// The download in progress for a URL, if any.
+    /// A 206 describes only the tail, but URLSession must deliver the entire file.
+    nonisolated static func completeResume(file: URL?, response: HTTPURLResponse?) -> Bool {
+        guard let file, let response else { return false }
+        let size = FileManager.default.fileSize(at: file)
+        if response.statusCode == 206 {
+            guard let range = response.value(forHTTPHeaderField: "Content-Range"),
+                  let total = range.split(separator: "/").last.flatMap({ Int64($0) }) else { return false }
+            return size == total
+        }
+        return response.statusCode == 200 && (response.expectedContentLength < 0 || response.expectedContentLength == size)
+    }
+
+    /// Includes the brief confirmation after a successful import.
     func download(for url: URL) -> Download? {
         downloads.first { $0.url == url }
     }
 
-    /// Does nothing once the IPA is being imported, which can't be stopped.
-    func cancel(_ download: Download) {
-        guard !download.isImporting else { return }
-        download.onFailed?()
-        download.onFailed = nil
-        download.task?.cancel()
-        downloads.removeAll { $0.id == download.id }
+    func pause(_ download: Download) {
+        guard download.canPause, let task = download.task, self.download(for: download.url) === download else { return }
+        download.update(received: task.countOfBytesReceived, expected: task.countOfBytesExpectedToReceive)
+        download.phase = .pausing
+        download.resetRate()
+        download.task = nil
+        let attempt = download.attempt
+        task.cancel(byProducingResumeData: { data in
+            Task { @MainActor in
+                self.didPause(download, attempt: attempt, data: data)
+            }
+        })
     }
 
-    private func finish(_ download: Download, file: URL?, status: Int, error: Error?) async {
-        defer {
-            if let file { try? FileManager.default.removeItem(at: file) }
-            downloads.removeAll { $0.id == download.id }
+    func didPause(_ download: Download, attempt: UUID, data: Data?) {
+        guard self.download(for: download.url) === download, download.attempt == attempt, download.phase == .pausing else {
+            Self.discard(data)
+            return
         }
-        if let error = error as? URLError, error.code == .cancelled { return }
-        // Cancelled just as the download finished: the file is here, but it's no longer wanted.
-        guard downloads.contains(where: { $0.id == download.id }) else { return }
+        download.resumeData = data
+        download.phase = .paused
+    }
+
+    func resume(_ download: Download) {
+        guard download.phase == .paused, self.download(for: download.url) === download else { return }
+        start(download, fresh: true)
+    }
+
+    /// Give the partial file back to URLSession for deletion without making another request.
+    nonisolated private static func discard(_ data: Data?) {
+        if let data { DownloadPolicy.session.downloadTask(withResumeData: data).cancel() }
+    }
+
+    /// Does nothing once the IPA is being imported, which can't be stopped.
+    func cancel(_ download: Download) {
+        guard download.canCancel, let index = downloads.firstIndex(where: { $0 === download }) else { return }
+        downloads.remove(at: index)
+        download.task?.cancel()
+        download.task = nil
+        Self.discard(download.resumeData)
+        download.resumeData = nil
+        download.onFailed?()
+        download.onFailed = nil
+        download.onImported = nil
+    }
+
+    func finish(_ download: Download, attempt: UUID, file: URL?, status: Int, error: Error?,
+                resuming: Bool = false, complete: Bool = true) async {
+        defer { if let file { try? FileManager.default.removeItem(at: file) } }
+        guard download.attempt == attempt, download.canPause, self.download(for: download.url) === download else { return }
+        download.task = nil
+
+        // An expired release link or an unusable partial file gets one fresh request from the published URL.
+        if resuming, error != nil || !complete || !(200..<300).contains(status) {
+            start(download, fresh: true)
+            return
+        }
+        defer {
+            download.onImported = nil
+            download.onFailed = nil
+            if download.phase != .done { downloads.removeAll { $0 === download } }
+        }
+        if let error = error as? URLError, error.code == .cancelled {
+            download.onFailed?()
+            return
+        }
         guard let file, error == nil, (200..<300).contains(status) else {
             download.onFailed?()
             if let urlError = error as? URLError, download.url.scheme?.lowercased() == "http", !DownloadPolicy.httpAllowed,
@@ -230,12 +384,18 @@ final class LibraryStore {
             }
             return
         }
-        download.isImporting = true
-        download.status = "Importing…"
+        download.resetRate()
+        download.phase = .importing
         do {
             let app = try await importIPA(at: file, sourceURL: download.url.absoluteString, origin: download.origin)
             sourceMismatch = SourceMismatch(app: app, origin: download.origin, downloadURL: download.url) ?? sourceMismatch
+            download.phase = .done
+            downloadFeedback()
             download.onImported?(app)
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                self?.downloads.removeAll { $0 === download }
+            }
         } catch {
             download.onFailed?()
             lastError = "Couldn't import \(download.name): \(error.localizedDescription)"
