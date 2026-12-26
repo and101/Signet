@@ -33,8 +33,8 @@ struct SigningOptions: Codable, Equatable {
     /// Also inject tweaks into the app's extensions (widgets, share extensions and so on).
     var injectIntoExtensions = false
     var mergeEntitlements = false
-    /// Off by default: storing files as they are is quicker. Saved defaults keep their value.
-    var compressIPA = false
+    /// Smaller IPAs for a little more signing time.
+    var compressIPA = true
     var installAfterSigning = false
     var deleteOriginalAfterSigning = false
     /// Add `ppqSuffix` to bundle IDs when the certificate's profile has Apple check apps at launch, so a signed app
